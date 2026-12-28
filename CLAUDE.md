@@ -1,0 +1,28 @@
+# CLAUDE.md: SheepWatch
+
+## What it is
+SheepWatch is a live camera viewer for Windows: many cameras from different brands on one screen, any number at a time, with no empty boxes. Electron app with an installer, a normal window and a kiosk mode. The screen is plain web code so a phone app can reuse it later. Tests: `npm test`. It runs on the customer's PC, not on MainServer. It never records.
+
+## Source of truth
+- Specs: the Shepherd Security vault, `Roadmap/Coding Queue.md`, lines ending `→ SheepWatch`. If this repo and the vault disagree, the vault wins.
+- Design decisions are Bruce's: draft options, never decide.
+- PR 1 `feature/app-shell` fills in the layout below.
+
+## Rules
+- **This repo is public.** No customer names, site details, IP addresses, camera names, passwords or screenshots of real cameras, in code, tests, Issues or commit messages.
+- **Never commit secrets** or camera logins. Keys live in Keeper.
+- Tests run with no network and no real cameras: use the fake recorder.
+- A frozen picture must never look live.
+- Stop at the first refused recorder login; repeated tries can lock the account.
+- Only `rtsp`, `rtsps` and `rtspx` camera addresses. The video engine can also run programs from an address: keep those modules off.
+- Everything listens on 127.0.0.1 only.
+
+## Layout (now)
+- `grid-math.js`: where each camera goes on the screen. `grid-math.test.js`: its tests. PR 1 moves them into `web/` and `test/`.
+
+## Git (Workshop)
+- Issues are the start of all code work. Minions never push to `main`. Push finished work to `claude/test/<N>-<slug>` with `Closes #N` (or `Part of #N`) in the last commit message; the Test Bench runs the tests and commits green branches into `main`.
+- Plain-English commit messages.
+
+## Unfinished work: flag it for the Workshop
+If you stop before an Issue is done, push what you have to its `claude/workshop-…` branch and say in the Issue what works, what's left and the next step.
