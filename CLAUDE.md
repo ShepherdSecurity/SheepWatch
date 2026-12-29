@@ -6,7 +6,6 @@ SheepWatch is a live camera viewer for Windows: many cameras from different bran
 ## Source of truth
 - Specs: the Shepherd Security vault, `Roadmap/Coding Queue.md`, lines ending `→ SheepWatch`. If this repo and the vault disagree, the vault wins.
 - Design decisions are Bruce's: draft options, never decide.
-- PR 1 `feature/app-shell` fills in the layout below.
 
 ## Rules
 - **This repo is public.** No customer names, site details, IP addresses, camera names, passwords or screenshots of real cameras, in code, tests, Issues or commit messages.
@@ -17,8 +16,11 @@ SheepWatch is a live camera viewer for Windows: many cameras from different bran
 - Only `rtsp`, `rtsps` and `rtspx` camera addresses. The video engine can also run programs from an address: keep those modules off.
 - Everything listens on 127.0.0.1 only.
 
-## Layout (now)
-- `grid-math.js`: where each camera goes on the screen. `grid-math.test.js`: its tests. PR 1 moves them into `web/` and `test/`.
+## Layout
+- `web/`: the screen, plain web code with no Electron calls of its own (`window.sheepwatch` is the only bridge, and the page must work without it). `grid-math.js` places the cameras.
+- `desktop/`: the Windows app. `main.js` wires Electron; everything with rules in it lives in its own module with no Electron import so `npm test` can cover it (`engine-config.js`, `engine.js`, `config-store.js`, `secrets.js`, `kiosk.js`).
+- `scripts/fetch-engine.mjs`: downloads the pinned video engine for the build. `test/`: `node --test`.
+- Settings: `%APPDATA%\SheepWatch\config.json`.
 
 ## Git (Workshop)
 - Issues are the start of all code work. Minions never push to `main`. Push finished work to `claude/test/<N>-<slug>` with `Closes #N` (or `Part of #N`) in the last commit message; the Test Bench runs the tests and commits green branches into `main`.

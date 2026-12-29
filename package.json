@@ -1,9 +1,33 @@
 {
   "name": "sheepwatch",
-  "version": "0.0.1",
+  "productName": "SheepWatch",
+  "version": "0.1.0",
+  "description": "SheepWatch: live cameras from different brands on one screen",
+  "author": "Shepherd Security",
   "private": true,
   "type": "module",
+  "main": "desktop/main.js",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "engine": "node scripts/fetch-engine.mjs",
+    "start": "electron .",
+    "dist": "npm run engine && electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "38.8.6",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "mn.shepherdsecurity.sheepwatch",
+    "productName": "SheepWatch",
+    "copyright": "Shepherd Security",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["desktop/**/*", "web/**/*", "package.json"],
+    "extraResources": [
+      { "from": "vendor/go2rtc", "to": "go2rtc" },
+      { "from": "third-party/go2rtc-LICENSE.txt", "to": "go2rtc/LICENSE.txt" }
+    ],
+    "win": { "target": ["nsis"], "signAndEditExecutable": false, "artifactName": "SheepWatch-Setup-${version}.exe" },
+    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true, "shortcutName": "SheepWatch", "include": "build/installer.nsh" }
   }
 }

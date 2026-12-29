@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeLayout, makePages } from './grid-math.js';
+import { computeLayout, makePages } from '../web/grid-math.js';
 
 const area = l => l.tiles.reduce((a, t) => a + t.w * t.h, 0);
 const overlaps = (a, b) => a.x < b.x + b.w - 1e-9 && b.x < a.x + a.w - 1e-9 && a.y < b.y + b.h - 1e-9 && b.y < a.y + a.h - 1e-9;
