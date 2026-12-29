@@ -1,0 +1,9 @@
+:root { --cream: #F0E6D5; --teal: #092226; --dark: #06181b; --red: #DD2428; --sage: #9DBEB8; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--dark); color: var(--cream); font: 18px/1.4 "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+h1, h2 { font-family: Rockwell, "Rockwell Nova", "Zilla Slab", serif; color: var(--sage); margin: 0 0 .4em; }
+button { font: inherit; min-height: 44px; padding: .5em 1.2em; border: 0; border-radius: 6px; background: var(--red); color: #fff; cursor: pointer; }
+[hidden] { display: none !important; }
+#empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: .6em; padding: 1em; }
+.note { color: var(--sage); }
+body.idle, body.idle * { cursor: none !important; }

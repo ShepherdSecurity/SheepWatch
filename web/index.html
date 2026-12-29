@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' ws://127.0.0.1:*; media-src blob:; img-src 'self' data:">
+  <title>SheepWatch</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <main id="empty">
+    <h1>SheepWatch</h1>
+    <p id="title">No cameras yet</p>
+    <button id="connect" type="button">Connect a recorder</button>
+    <p id="note" class="note" hidden></p>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
