@@ -2,9 +2,13 @@
 import { computeLayout, makePages } from './grid-math.js';
 import { el } from './dom.js';
 import { makeTile } from './tile.js';
-import { Rotation, SPEEDS, step, wrap } from './wall-logic.js';
+import { Rotation, SPEEDS, step, wrap, viewCameras } from './wall-logic.js';
 
-export function showWall(root, { cameras, perPage = 0, seconds = 15, url, kiosk = false, onSetup, onPrefs = () => {}, sample = false }) {
+export function showWall(root, { cameras: all, views = [], viewId = null, perPage: allPerPage = 0, seconds: allSeconds = 15, url, kiosk = false, onSetup, onPrefs = () => {}, refused = new Set(), onRefused, sample = false }) {
+  const saved = { perPage: allPerPage, seconds: allSeconds }; // "All cameras"
+  let view = views.find(v => v.id === viewId) ?? null;
+  let cameras = viewCameras(all, view);
+  let { perPage, seconds } = view ?? saved;
   const stage = el('div', { class: 'stage' });
   const bar = el('div', { class: 'bar' });
   const big = el('div', { class: 'big', hidden: true });
@@ -14,7 +18,7 @@ export function showWall(root, { cameras, perPage = 0, seconds = 15, url, kiosk 
   function layer(index) {
     const list = pages[index] ?? [];
     const node = el('div', { class: 'layer' });
-    const tiles = list.map((c, i) => makeTile(c, { url: q => url(c, q), delay: i * 60 }));
+    const tiles = list.map((c, i) => makeTile(c, { url: q => url(c, q), delay: i * 60, refused, onRefused }));
     node.append(...tiles.map(t => t.node));
     stage.append(node);
     const out = { index, node, tiles, stop() { tiles.forEach(t => t.stop()); node.remove(); } };
@@ -55,16 +59,30 @@ export function showWall(root, { cameras, perPage = 0, seconds = 15, url, kiosk 
     drawBar();
   }
 
+  /** Keeps what was changed with the view it belongs to. */
+  function keep() {
+    Object.assign(view ?? saved, { perPage, seconds });
+    onPrefs({ viewId: view?.id ?? null, perPage, seconds });
+  }
+
+  function choose(next) {
+    view = next;
+    cameras = viewCameras(all, view);
+    ({ perPage, seconds } = view ?? saved);
+    keep();
+    reset();
+  }
+
   const button = (label, onclick, title) => el('button', { type: 'button', onclick: e => { e.stopPropagation(); onclick(); }, title: title ?? label, 'aria-label': title ?? label }, label);
 
   function change(by) {
     perPage = by === null ? 0 : step(perPage, cameras.length, by);
-    onPrefs({ perPage, seconds });
+    keep();
     reset();
   }
 
   function drawBar() {
-    const speed = el('select', { 'aria-label': 'Seconds per page', onchange: e => { seconds = Number(e.target.value); rotation.set({ seconds }); onPrefs({ perPage, seconds }); } },
+    const speed = el('select', { 'aria-label': 'Seconds per page', onchange: e => { seconds = Number(e.target.value); rotation.set({ seconds }); keep(); } },
       ...SPEEDS.map(s => el('option', { value: String(s), selected: s === seconds }, `every ${s} s`)));
     const paging = pages.length > 1 && [
       button('◀', () => rotation.go(-1), 'Page back'),
@@ -73,7 +91,13 @@ export function showWall(root, { cameras, perPage = 0, seconds = 15, url, kiosk 
       button(rotation.playing ? 'Pause' : 'Play', () => { next?.stop(); next = null; rotation.set({ playing: !rotation.playing }); drawBar(); }),
       speed,
     ];
+    const choices = views.length && [null, ...views].map(v => {
+      const b = button(v ? v.name : 'All cameras', () => choose(v));
+      b.classList.toggle('current', v === view);
+      return b;
+    });
     bar.replaceChildren(...[
+      ...(choices || []),
       el('span', {}, 'On screen'), button('−', () => change(-1), 'Show fewer'), el('strong', {}, String(perPage || cameras.length)),
       button('+', () => change(1), 'Show more'), button('Show all', () => change(null)),
       ...(paging || []),
@@ -86,8 +110,8 @@ export function showWall(root, { cameras, perPage = 0, seconds = 15, url, kiosk 
   function open(i) {
     close();
     const camera = cameras[wrap(i, cameras.length)];
-    const small = makeTile(camera, { url: q => url(camera, q) });
-    const full = makeTile(camera, { url: q => url(camera, q), quality: 'f', onPlaying: () => full.node.classList.add('ready') });
+    const small = makeTile(camera, { url: q => url(camera, q), refused, onRefused });
+    const full = makeTile(camera, { url: q => url(camera, q), refused, onRefused, quality: 'f', onPlaying: () => full.node.classList.add('ready') });
     full.node.classList.add('full');
     big.append(small.node, full.node);
     big.hidden = false;

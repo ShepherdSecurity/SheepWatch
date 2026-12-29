@@ -1,11 +1,14 @@
 // SheepWatch for Windows: the web page in web/, in its own window, with the video engine behind it.
 // It only shows cameras. It never records.
-import { app, BrowserWindow, ipcMain, net, powerSaveBlocker, protocol, safeStorage, session, Menu } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, net, powerSaveBlocker, protocol, safeStorage, session, Menu } from 'electron';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, normalize, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Engine } from './engine.js';
+import { loadConfig } from './config-store.js';
 import { Recorders } from './recorders.js';
 import { BRANDS } from './brands.js';
+import { PinGate } from './pin.js';
 import { isKiosk, windowOptions, secondStart } from './kiosk.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -26,11 +29,19 @@ function start() {
 
   const recorders = new Recorders({ file: configFile, safeStorage, changed: async () => { if (engine.available) await engine.start(recorders.streams()); } });
 
-  // Only our own page may ask, and setup is closed in kiosk mode.
+  const gate = new PinGate();
+  let unlocked = false;
+  let quitting = false;
+  const pin = () => loadConfig(configFile).config.pin;
+  const locked = () => !!pin() && !unlocked;
+  const autostart = () => app.getLoginItemSettings({ args: ['--kiosk'] }).openAtLogin;
+
+  // Only our own page may ask; setup is closed in kiosk mode and behind the PIN.
   function handle(channel, fn, { setup = true } = {}) {
     ipcMain.handle(channel, async (event, ...args) => {
       if (!event.senderFrame?.url.startsWith(`${SCHEME}://app/`)) throw new Error('Not allowed');
       if (setup && kiosk) throw new Error('Setup is closed in kiosk mode.');
+      if (setup && locked()) throw new Error('Type the setup PIN first.');
       try { return { value: await fn(...args) }; } catch (e) { return { error: e.message }; }
     });
   }
@@ -45,6 +56,13 @@ function start() {
     win.webContents.on('render-process-gone', () => setTimeout(() => win && !win.isDestroyed() && win.reload(), 1000));
     win.webContents.on('unresponsive', () => win.webContents.forcefullyCrashRenderer());
     win.on('closed', () => { win = null; });
+    win.on('session-end', () => { quitting = true; }); // never hold up a Windows shutdown
+    win.on('close', event => {
+      // In kiosk mode with a PIN, closing asks for it.
+      if (!kiosk || quitting || !pin() || win.webContents.isCrashed()) return;
+      event.preventDefault();
+      win.webContents.send('sw:askPin');
+    });
     if (kiosk && awake === null) awake = powerSaveBlocker.start('prevent-display-sleep');
   }
 
@@ -86,8 +104,36 @@ function start() {
       engine: { ready: !!engine.child, url: engine.info?.url ?? null, installed: engine.available },
       brands: BRANDS.map(({ id, name }) => ({ id, name })),
       ...recorders.view(),
+      locked: locked(),
+      autostart: autostart(),
     }), { setup: false });
-    handle('sw:prefs', prefs => recorders.prefs(prefs), { setup: false });
+    handle('sw:unlock', value => { gate.check(pin(), value); unlocked = true; }, { setup: false });
+    handle('sw:lock', () => { unlocked = false; }, { setup: false });
+    handle('sw:quit', value => { if (pin()) gate.check(pin(), value); quitting = true; app.quit(); }, { setup: false });
+    handle('sw:refused', id => recorders.markRefused(id), { setup: false });
+    handle('sw:renameCamera', (id, text) => recorders.renameCamera(id, text));
+    handle('sw:setLarger', (id, on) => recorders.setLarger(id, on));
+    handle('sw:moveCamera', (id, to) => recorders.moveCamera(id, to));
+    handle('sw:saveView', form => recorders.saveView(form));
+    handle('sw:removeView', id => recorders.removeView(id));
+    handle('sw:startOn', id => recorders.startOn(id));
+    handle('sw:setPin', value => { recorders.setPin(value); unlocked = true; });
+    handle('sw:autostart', on => app.setLoginItemSettings({ openAtLogin: !!on, args: ['--kiosk'] }));
+    handle('sw:export', async () => {
+      const r = await dialog.showSaveDialog(win, { defaultPath: 'sheepwatch-settings.json', filters: [{ name: 'Settings', extensions: ['json'] }] });
+      if (r.canceled) return false;
+      writeFileSync(r.filePath, JSON.stringify(recorders.exportData(), null, 2));
+      return true;
+    });
+    handle('sw:import', async () => {
+      const r = await dialog.showOpenDialog(win, { filters: [{ name: 'Settings', extensions: ['json'] }], properties: ['openFile'] });
+      if (r.canceled) return null;
+      if (statSync(r.filePaths[0]).size > 2e6) throw new Error("That isn't a SheepWatch backup file.");
+      let data;
+      try { data = JSON.parse(readFileSync(r.filePaths[0], 'utf8')); } catch { throw new Error("That isn't a SheepWatch backup file."); }
+      return recorders.importData(data);
+    });
+    handle('sw:prefs', prefs => { if (!locked()) recorders.prefs(prefs); }, { setup: false }); // locked changes aren't saved
     handle('sw:check', form => recorders.check(form));
     handle('sw:add', (checkId, picked) => recorders.add(checkId, picked));
     handle('sw:addByAddress', form => recorders.addByAddress(form));
@@ -95,6 +141,7 @@ function start() {
     handle('sw:removeRecorder', id => recorders.removeRecorder(id));
     handle('sw:removeCamera', id => recorders.removeCamera(id));
     engine.killLeftover();
+    await recorders.preflight().catch(e => console.error(e.message));
     if (engine.available) await engine.start(recorders.streams()).catch(e => console.error(e.message));
     open();
   });
