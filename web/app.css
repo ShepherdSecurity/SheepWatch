@@ -7,3 +7,14 @@ button { font: inherit; min-height: 44px; padding: .5em 1.2em; border: 0; border
 #empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: .6em; padding: 1em; }
 .note { color: var(--sage); }
 body.idle, body.idle * { cursor: none !important; }
+.setup { height: 100%; overflow: auto; padding: 1em max(1em, calc(50% - 22em)); }
+#setup { height: 100%; }
+.bar-top, .row { display: flex; align-items: center; justify-content: space-between; gap: .8em; }
+.row { padding: .25em 0; }
+.field { display: flex; flex-direction: column; margin: .5em 0; gap: .2em; }
+input, select { font: inherit; min-height: 44px; padding: .3em .6em; border-radius: 6px; border: 1px solid var(--sage); background: var(--teal); color: var(--cream); }
+input[type=checkbox] { min-height: 24px; width: 24px; }
+.card, form { background: var(--teal); border-radius: 10px; padding: 1em; margin: 1em 0; }
+.card input, form input, form select { background: var(--dark); }
+button.quiet { background: transparent; border: 1px solid var(--sage); color: var(--cream); margin-left: .6em; }
+button:disabled { opacity: .5; }

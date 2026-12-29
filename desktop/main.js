@@ -1,10 +1,11 @@
 // SheepWatch for Windows: the web page in web/, in its own window, with the video engine behind it.
 // It only shows cameras. It never records.
-import { app, BrowserWindow, ipcMain, net, powerSaveBlocker, protocol, session, Menu } from 'electron';
+import { app, BrowserWindow, ipcMain, net, powerSaveBlocker, protocol, safeStorage, session, Menu } from 'electron';
 import { dirname, join, normalize, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Engine } from './engine.js';
-import { loadConfig } from './config-store.js';
+import { Recorders } from './recorders.js';
+import { BRANDS } from './brands.js';
 import { isKiosk, windowOptions, secondStart } from './kiosk.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -22,6 +23,17 @@ function start() {
   const configFile = join(app.getPath('userData'), 'config.json');
   const exe = app.isPackaged ? join(process.resourcesPath, 'go2rtc', 'go2rtc.exe') : join(here, '..', 'vendor', 'go2rtc', 'go2rtc.exe');
   const engine = new Engine({ exe, dir: join(app.getPath('userData'), 'engine'), log: line => console.log(String(line).trimEnd()) });
+
+  const recorders = new Recorders({ file: configFile, safeStorage, changed: async () => { if (engine.available) await engine.start(recorders.streams()); } });
+
+  // Only our own page may ask, and setup is closed in kiosk mode.
+  function handle(channel, fn, { setup = true } = {}) {
+    ipcMain.handle(channel, async (event, ...args) => {
+      if (!event.senderFrame?.url.startsWith(`${SCHEME}://app/`)) throw new Error('Not allowed');
+      if (setup && kiosk) throw new Error('Setup is closed in kiosk mode.');
+      try { return { value: await fn(...args) }; } catch (e) { return { error: e.message }; }
+    });
+  }
 
   function open() {
     win = new BrowserWindow(windowOptions(kiosk, join(here, 'preload.cjs')));
@@ -68,14 +80,21 @@ function start() {
       }
       done({ requestHeaders: headers });
     });
-    ipcMain.handle('sw:state', () => ({
+    handle('sw:state', () => ({
       version: app.getVersion(),
       kiosk,
       engine: { ready: !!engine.child, url: engine.info?.url ?? null, installed: engine.available },
-      cameras: loadConfig(configFile).config.cameras.length,
-    }));
+      brands: BRANDS.map(({ id, name }) => ({ id, name })),
+      ...recorders.view(),
+    }), { setup: false });
+    handle('sw:check', form => recorders.check(form));
+    handle('sw:add', (checkId, picked) => recorders.add(checkId, picked));
+    handle('sw:addByAddress', form => recorders.addByAddress(form));
+    handle('sw:edit', (id, form) => recorders.edit(id, form));
+    handle('sw:removeRecorder', id => recorders.removeRecorder(id));
+    handle('sw:removeCamera', id => recorders.removeCamera(id));
     engine.killLeftover();
-    if (engine.available) await engine.start([]).catch(e => console.error(e.message));
+    if (engine.available) await engine.start(recorders.streams()).catch(e => console.error(e.message));
     open();
   });
 }

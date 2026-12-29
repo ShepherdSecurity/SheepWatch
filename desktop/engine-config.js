@@ -3,7 +3,7 @@
 import { randomBytes } from 'node:crypto';
 
 export const MODULES = ['api', 'ws', 'rtsp', 'mp4'];
-const ALLOWED = /^(rtsp|rtsps|rtspx):\/\/\S+$/i;
+const ALLOWED = /^(rtsp|rtsps|rtspx):\/\/[^\s"\\]+$/i;
 
 export const isCameraAddress = url => typeof url === 'string' && ALLOWED.test(url);
 

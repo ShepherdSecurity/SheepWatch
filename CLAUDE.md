@@ -18,7 +18,7 @@ SheepWatch is a live camera viewer for Windows: many cameras from different bran
 
 ## Layout
 - `web/`: the screen, plain web code with no Electron calls of its own (`window.sheepwatch` is the only bridge, and the page must work without it). `grid-math.js` places the cameras.
-- `desktop/`: the Windows app. `main.js` wires Electron; everything with rules in it lives in its own module with no Electron import so `npm test` can cover it (`engine-config.js`, `engine.js`, `config-store.js`, `secrets.js`, `kiosk.js`).
+- `desktop/`: the Windows app. `main.js` wires Electron; everything with rules in it lives in its own module with no Electron import so `npm test` can cover it (`engine-config.js`, `engine.js`, `config-store.js`, `secrets.js`, `kiosk.js`, `brands.js` (one entry per recorder brand), `rtsp.js`, `scan.js`, `addresses.js`, `recorders.js`).
 - `scripts/fetch-engine.mjs`: downloads the pinned video engine for the build. `test/`: `node --test`.
 - Settings: `%APPDATA%\SheepWatch\config.json`.
 
