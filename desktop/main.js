@@ -69,7 +69,7 @@ function start() {
       if (!file.startsWith(WEB + sep)) return new Response('Not found', { status: 404 });
       return net.fetch(pathToFileURL(file).toString());
     });
-    session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+    session.defaultSession.setPermissionRequestHandler((_w, permission, done) => done(permission === 'fullscreen'));
     // The engine wants a login and its own origin. They are added here, so the page never holds the password.
     session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['ws://127.0.0.1/*', 'http://127.0.0.1/*'] }, (details, done) => {
       const info = engine.info;
@@ -87,6 +87,7 @@ function start() {
       brands: BRANDS.map(({ id, name }) => ({ id, name })),
       ...recorders.view(),
     }), { setup: false });
+    handle('sw:prefs', prefs => recorders.prefs(prefs), { setup: false });
     handle('sw:check', form => recorders.check(form));
     handle('sw:add', (checkId, picked) => recorders.add(checkId, picked));
     handle('sw:addByAddress', form => recorders.addByAddress(form));

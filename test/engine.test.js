@@ -5,7 +5,8 @@ import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildEngine, isCameraAddress } from '../desktop/engine-config.js';
-import { Engine, backoff, redact } from '../desktop/engine.js';
+import { createServer } from 'node:net';
+import { Engine, backoff, redact, listening, freePort } from '../desktop/engine.js';
 
 test('engine config has only the four modules and no passwords in it', () => {
   const { config, env, password } = buildEngine({ port: 4321, streams: [{ name: 'c1', url: 'rtsp://user:S3cretPass@192.0.2.1:554/a' }] });
@@ -38,7 +39,7 @@ test('the engine is restarted with a growing wait, and not after stop', async ()
   let fire = null;
   const spawn = () => { const c = new EventEmitter(); c.killed = false; c.kill = () => { c.killed = true; }; children.push(c); return c; };
   const timers = { setTimeout: (fn, ms) => { waits.push(ms); fire = fn; return 1; }, clearTimeout: () => {} };
-  const engine = new Engine({ exe: 'go2rtc.exe', dir, spawn, port: async () => 5000, timers });
+  const engine = new Engine({ exe: 'go2rtc.exe', dir, spawn, port: async () => 5000, timers, ready: async () => {} });
   await engine.start([]);
   assert.ok(!readFileSync(join(dir, 'engine.json'), 'utf8').includes(engine.info.password));
   children[0].emit('exit', 1);
@@ -53,4 +54,13 @@ test('the engine is restarted with a growing wait, and not after stop', async ()
   children[2].emit('exit', 0);
   assert.equal(waits.length, 2);
   assert.ok(!existsSync(engine.pidFile));
+});
+
+test('the app waits until the engine takes connections', async () => {
+  const port = await freePort();
+  assert.equal(await listening(port, { tries: 2, wait: 5 }), false);
+  const server = createServer();
+  setTimeout(() => server.listen(port, '127.0.0.1'), 40);
+  assert.equal(await listening(port), true);
+  server.close();
 });

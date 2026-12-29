@@ -1,7 +1,7 @@
 // Keeps the video engine running: restarts it if it dies (1 s, doubling to 30 s), stops it on exit, and
 // clears away one left over from a crash of the app.
 import { spawn as nodeSpawn, execFileSync } from 'node:child_process';
-import { createServer } from 'node:net';
+import { createServer, connect } from 'node:net';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import { buildEngine } from './engine-config.js';
@@ -18,6 +18,19 @@ export function freePort() {
   });
 }
 
+/** Waits until the engine takes connections, so the page never knocks before the door is open. */
+export async function listening(port, { tries = 100, wait = 50 } = {}) {
+  for (let i = 0; i < tries; i++) {
+    const up = await new Promise(resolve => {
+      const s = connect({ host: '127.0.0.1', port }, () => { s.destroy(); resolve(true); });
+      s.on('error', () => resolve(false));
+    });
+    if (up) return true;
+    await new Promise(r => setTimeout(r, wait));
+  }
+  return false;
+}
+
 /** Is this process id still our engine? (The id may belong to something else by now.) */
 export function isEngineProcess(pid, name, run = execFileSync) {
   try {
@@ -29,8 +42,8 @@ export function isEngineProcess(pid, name, run = execFileSync) {
 }
 
 export class Engine {
-  constructor({ exe, dir, spawn = nodeSpawn, port = freePort, timers = globalThis, log = () => {}, stillOurs = isEngineProcess }) {
-    Object.assign(this, { exe, dir, spawn, port, timers, log, stillOurs });
+  constructor({ exe, dir, spawn = nodeSpawn, port = freePort, timers = globalThis, log = () => {}, stillOurs = isEngineProcess, ready = listening }) {
+    Object.assign(this, { exe, dir, spawn, port, timers, log, stillOurs, ready });
     this.streams = [];
     this.child = null;
     this.info = null; // {url, username, password}
@@ -83,6 +96,7 @@ export class Engine {
     };
     child.on('exit', code => died(`exit ${code}`));
     child.on('error', e => died(e.message));
+    await this.ready(port);
   }
 
   stop() {

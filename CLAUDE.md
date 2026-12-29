@@ -17,8 +17,9 @@ SheepWatch is a live camera viewer for Windows: many cameras from different bran
 - Everything listens on 127.0.0.1 only.
 
 ## Layout
-- `web/`: the screen, plain web code with no Electron calls of its own (`window.sheepwatch` is the only bridge, and the page must work without it). `grid-math.js` places the cameras.
+- `web/`: the screen, plain web code with no Electron calls of its own (`window.sheepwatch` is the only bridge, and the page must work without it). `grid-math.js` places the cameras, `wall-logic.js` holds the live screen's rules (pages, freeze), `wall.js` and `tile.js` draw it; `player/video-rtc.js` is go2rtc's player, unchanged.
 - `desktop/`: the Windows app. `main.js` wires Electron; everything with rules in it lives in its own module with no Electron import so `npm test` can cover it (`engine-config.js`, `engine.js`, `config-store.js`, `secrets.js`, `kiosk.js`, `brands.js` (one entry per recorder brand), `rtsp.js`, `scan.js`, `addresses.js`, `recorders.js`).
+- `e2e/sample.mjs`: sample mode in a real browser with screenshots (needs Playwright; run by hand).
 - `scripts/fetch-engine.mjs`: downloads the pinned video engine for the build. `test/`: `node --test`.
 - Settings: `%APPDATA%\SheepWatch\config.json`.
 

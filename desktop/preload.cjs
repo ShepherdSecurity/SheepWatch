@@ -7,4 +7,4 @@ const call = name => async (...args) => {
   return r.value;
 };
 contextBridge.exposeInMainWorld('sheepwatch', Object.fromEntries(
-  ['state', 'check', 'add', 'addByAddress', 'edit', 'removeRecorder', 'removeCamera'].map(n => [n, call(n)])));
+  ['state', 'prefs', 'check', 'add', 'addByAddress', 'edit', 'removeRecorder', 'removeCamera'].map(n => [n, call(n)])));
