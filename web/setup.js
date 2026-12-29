@@ -1,0 +1,103 @@
+// The setup screen: connect a recorder, add by address, change or remove.
+import { el, field } from './dom.js';
+
+export function showSetup(root, host, { done }) {
+  const note = el('p', { class: 'note', role: 'status' });
+  const say = text => { note.textContent = text; };
+  /** Runs one action with the button locked, and shows the reason if it fails. */
+  const act = async (button, fn) => {
+    button.disabled = true;
+    try { await fn(); } catch (e) { say(e.message); }
+    button.disabled = false;
+  };
+
+  async function draw() {
+    const state = await host.state();
+    const results = el('div', { class: 'channels' });
+    const address = field('IP address', { autocomplete: 'off' });
+    const user = field('Username', { autocomplete: 'off' });
+    const password = field('Password', { type: 'password', autocomplete: 'new-password' });
+    const port = field('Port', { type: 'number', value: '554' });
+    const title = field('Name for this recorder (optional)');
+    const brand = el('select', {}, el('option', { value: 'auto' }, 'Find it for me'), ...state.brands.map(b => el('option', { value: b.id }, b.name)));
+    const check = el('button', { type: 'submit' }, 'Check connection');
+    const connect = el('form', {
+      onsubmit: e => {
+        e.preventDefault();
+        results.replaceChildren();
+        say('Looking… this can take a minute on a large recorder.');
+        act(check, async () => {
+          const found = await host.check({ host: address.input.value, user: user.input.value, password: password.input.value, port: port.input.value, brand: brand.value, name: title.input.value });
+          if (!found.ok) return say(found.message);
+          say(`${found.brandName}: ${found.channels.length} cameras found. ${found.warning ?? ''}`);
+          const rows = found.channels.map(ch => {
+            const tick = el('input', { type: 'checkbox', checked: true });
+            const name = el('input', { value: `Camera ${ch.channel}`, 'aria-label': `Name for channel ${ch.channel}` });
+            return { channel: ch.channel, tick, name, row: el('div', { class: 'row' }, tick, el('span', {}, `Channel ${ch.channel}${ch.codec === 'H265' ? ' (H.265)' : ''}`), name) };
+          });
+          const add = el('button', { type: 'button', onclick: () => act(add, async () => {
+            const n = await host.add(found.checkId, rows.filter(r => r.tick.checked).map(r => ({ channel: r.channel, name: r.name.value })));
+            say(`Added ${n} cameras.`);
+            password.input.value = '';
+            await draw();
+          }) }, 'Add cameras');
+          results.replaceChildren(...rows.map(r => r.row), add);
+        });
+      },
+    }, el('h2', {}, 'Connect a recorder'), address.row, user.row, password.row,
+    el('label', { class: 'field' }, el('span', {}, 'Brand'), brand), port.row, title.row, check);
+
+    const aName = field('Camera name');
+    const full = field('Full quality address', { placeholder: 'rtsp://…' });
+    const small = field('Small picture address', { placeholder: 'rtsp://…' });
+    const aUser = field('Username', { autocomplete: 'off' });
+    const aPass = field('Password', { type: 'password', autocomplete: 'new-password' });
+    const addOne = el('button', { type: 'submit' }, 'Add camera');
+    const byAddress = el('form', {
+      onsubmit: e => {
+        e.preventDefault();
+        act(addOne, async () => {
+          await host.addByAddress({ name: aName.input.value, full: full.input.value, small: small.input.value, user: aUser.input.value, password: aPass.input.value });
+          say('Camera added.');
+          await draw();
+        });
+      },
+    }, el('h2', {}, 'Add by address'), el('p', {}, 'For anything else: UniFi Protect, Hanwha, Digital Watchdog, single cameras.'), aName.row, full.row, small.row, aUser.row, aPass.row, addOne);
+
+    const list = state.recorders.map(r => recorderCard(r, state.cameras.filter(c => c.recorderId === r.id)));
+    root.replaceChildren(el('div', { class: 'setup' },
+      el('div', { class: 'bar-top' }, el('h1', {}, 'Setup'), el('button', { type: 'button', onclick: done }, 'Done')),
+      note, ...list, connect, results, byAddress));
+  }
+
+  function recorderCard(r, cameras) {
+    const name = field('Name', { value: r.name });
+    const isRecorder = r.kind === 'recorder';
+    const address = field('IP address', { value: r.host ?? '' });
+    const port = field('Port', { type: 'number', value: String(r.port ?? '') });
+    const user = field('Username', { value: r.user });
+    const password = field('New password', { type: 'password', autocomplete: 'new-password', placeholder: 'unchanged' });
+    const save = el('button', { type: 'button', onclick: () => act(save, async () => {
+      await host.edit(r.id, { name: name.input.value, user: user.input.value, password: password.input.value, ...(isRecorder ? { host: address.input.value, port: port.input.value } : {}) });
+      say('Saved.');
+      await draw();
+    }) }, 'Save');
+    const remove = el('button', { type: 'button', class: 'quiet', onclick: () => act(remove, async () => {
+      if (!confirm(`Remove ${r.name} and its ${cameras.length} cameras?`)) return;
+      await host.removeRecorder(r.id);
+      await draw();
+    }) }, isRecorder ? 'Remove recorder' : 'Remove');
+    return el('details', { class: 'card' }, el('summary', {}, `${r.name} (${cameras.length})`),
+      name.row, isRecorder && address.row, isRecorder && port.row, user.row, password.row, save, remove,
+      ...cameras.map(c => {
+        const off = el('button', { type: 'button', class: 'quiet', onclick: () => act(off, async () => {
+          if (!confirm(`Remove ${c.name}?`)) return;
+          await host.removeCamera(c.id);
+          await draw();
+        }) }, 'Remove camera');
+        return el('div', { class: 'row' }, el('span', {}, c.name), off);
+      }));
+  }
+
+  draw().catch(e => root.replaceChildren(el('p', {}, e.message)));
+}
