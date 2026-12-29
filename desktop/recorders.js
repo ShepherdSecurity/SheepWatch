@@ -27,12 +27,22 @@ export class Recorders {
     await this.changed();
   }
 
+  /** How many on screen and how fast pages turn. Cameras don't change, so the engine keeps running. */
+  prefs({ perPage, seconds } = {}) {
+    const config = this.load();
+    if (Number.isInteger(perPage) && perPage >= 0) config.perPage = perPage;
+    if ([10, 15, 20, 30, 60].includes(seconds)) config.seconds = seconds;
+    saveConfig(this.file, config);
+  }
+
   /** What the page may see: no passwords, sealed or not. */
   view() {
     const c = this.load();
     return {
       recorders: c.recorders.map(({ sealed, ...r }) => r),
       cameras: c.cameras.map(({ full, small, ...cam }) => cam),
+      perPage: c.perPage,
+      seconds: c.seconds,
     };
   }
 
