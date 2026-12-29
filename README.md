@@ -20,6 +20,26 @@ To leave kiosk mode, press Alt+F4.
 
 Anything else (UniFi Protect, Hanwha, Digital Watchdog, single cameras) goes under **Add by address**.
 
+## Setup
+
+- **Names, order and size:** drag cameras into order; tick **Larger** to give one a double-size spot.
+- **Views:** make named sets (Kids area, Parking lot) and switch with one tap at the bottom of the screen. **Starts on** picks the one shown at start.
+- **PIN:** with a PIN, setup and closing the kiosk ask for it.
+- **Start with Windows in kiosk mode:** one tick.
+- **Back up or move to another PC:** Export settings, then Import on the other PC and type each recorder's password again.
+
+**Forgot the PIN?** Close SheepWatch, open `%APPDATA%\SheepWatch\config.json` in Notepad, delete the line that starts with `"pin":`, save, and open SheepWatch again.
+
+## Volunteer guide (print this)
+
+**SheepWatch: watching the cameras**
+
+1. **Switch views:** move the mouse, then tap a name at the bottom (All cameras, Parking lot…).
+2. **See one camera big:** click it. The arrow keys go to the next one.
+3. **Go back:** click again, or press Esc.
+4. **More or fewer on screen:** use **−** and **+** at the bottom. Extra cameras turn by page.
+5. **"No picture, trying again":** that camera isn't showing live right now. Tell whoever looks after the cameras. Don't count on it until the picture is back.
+
 ## For developers
 
 - `npm test` runs every test with no network and no cameras.

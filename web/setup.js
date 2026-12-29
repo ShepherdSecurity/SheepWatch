@@ -1,5 +1,6 @@
 // The setup screen: connect a recorder, add by address, change or remove.
 import { el, field } from './dom.js';
+import { more } from './setup-more.js';
 
 export function showSetup(root, host, { done }) {
   const note = el('p', { class: 'note', role: 'status' });
@@ -11,8 +12,17 @@ export function showSetup(root, host, { done }) {
     button.disabled = false;
   };
 
+  function askPin() {
+    const pin = field('Setup PIN', { type: 'password', inputMode: 'numeric', autocomplete: 'off' });
+    const go = el('button', { type: 'submit' }, 'Unlock');
+    root.replaceChildren(el('div', { class: 'setup' },
+      el('div', { class: 'bar-top' }, el('h1', {}, 'Setup'), el('button', { type: 'button', onclick: done }, 'Back')),
+      el('form', { onsubmit: e => { e.preventDefault(); act(go, async () => { await host.unlock(pin.input.value); say(''); await draw(); }); } }, pin.row, go), note));
+  }
+
   async function draw() {
     const state = await host.state();
+    if (state.locked) return askPin();
     const results = el('div', { class: 'channels' });
     const address = field('IP address', { autocomplete: 'off' });
     const user = field('Username', { autocomplete: 'off' });
@@ -67,7 +77,7 @@ export function showSetup(root, host, { done }) {
     const list = state.recorders.map(r => recorderCard(r, state.cameras.filter(c => c.recorderId === r.id)));
     root.replaceChildren(el('div', { class: 'setup' },
       el('div', { class: 'bar-top' }, el('h1', {}, 'Setup'), el('button', { type: 'button', onclick: done }, 'Done')),
-      note, ...list, connect, results, byAddress));
+      note, ...list, connect, results, byAddress, ...more(state, host, { act, say, draw })));
   }
 
   function recorderCard(r, cameras) {
@@ -87,7 +97,7 @@ export function showSetup(root, host, { done }) {
       await host.removeRecorder(r.id);
       await draw();
     }) }, isRecorder ? 'Remove recorder' : 'Remove');
-    return el('details', { class: 'card' }, el('summary', {}, `${r.name} (${cameras.length})`),
+    return el('details', { class: 'card', open: !!r.needsPassword }, el('summary', {}, `${r.name} (${cameras.length})${r.needsPassword ? ' – type the password again' : ''}`),
       name.row, isRecorder && address.row, isRecorder && port.row, user.row, password.row, save, remove,
       ...cameras.map(c => {
         const off = el('button', { type: 'button', class: 'quiet', onclick: () => act(off, async () => {

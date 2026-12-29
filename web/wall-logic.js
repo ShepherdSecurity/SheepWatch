@@ -69,3 +69,11 @@ export function whyNoPicture(camera, canPlayH265) {
 }
 
 export const sampleCameras = (n = 39) => Array.from({ length: n }, (_, i) => ({ id: `sample${i + 1}`, name: `Sample camera ${i + 1}`, sample: true, big: false }));
+
+/** The cameras a view shows, in the saved order. "All cameras" (null) is everyone. */
+export function viewCameras(cameras, view) {
+  const picked = view ? cameras.filter(c => view.cameras.includes(c.id)) : cameras;
+  return picked.length ? picked : cameras;
+}
+
+export const isRefusal = message => message?.type === 'error' && /wrong user\/pass|user\/pass not provided|401/i.test(message.value);

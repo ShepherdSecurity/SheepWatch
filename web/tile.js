@@ -1,9 +1,15 @@
 // One camera picture: live video, or a drawn sample.
 import { el } from './dom.js';
 import { VideoRTC } from './player/video-rtc.js';
-import { FreezeWatch, whyNoPicture } from './wall-logic.js';
+import { FreezeWatch, whyNoPicture, isRefusal } from './wall-logic.js';
 
 class Video extends VideoRTC {
+  onopen() {
+    const modes = super.onopen();
+    this.onmessage.refused = msg => { if (isRefusal(msg)) this.onrefused?.(); };
+    return modes;
+  }
+
   oninit() {
     super.oninit();
     this.video.controls = false;
@@ -14,8 +20,9 @@ customElements.define('sw-video', Video);
 
 const canPlayH265 = !!window.MediaSource?.isTypeSupported('video/mp4; codecs="hvc1.1.6.L153.B0"');
 
-function player(url) {
+function player(url, onrefused) {
   const p = new Video();
+  p.onrefused = onrefused;
   p.mode = 'mse';
   p.media = 'video';
   p.background = true;
@@ -36,7 +43,7 @@ function drawSample(canvas, n, t) {
  * @param opts.url  async (quality 's'|'f') => address of that stream
  * @param opts.delay ms before connecting, so a full page doesn't hit the recorder at once
  */
-export function makeTile(camera, { url, delay = 0, quality = 's', onPlaying } = {}) {
+export function makeTile(camera, { url, delay = 0, quality = 's', onPlaying, refused = new Set(), onRefused } = {}) {
   const picture = el('div', { class: 'picture' });
   const cover = el('div', { class: 'cover', hidden: true });
   const node = el('div', { class: 'tile' }, picture, cover, el('div', { class: 'name' }, camera.name));
@@ -54,9 +61,15 @@ export function makeTile(camera, { url, delay = 0, quality = 's', onPlaying } = 
   } else {
     const connect = async () => {
       live?.stop();
+      if (refused.has(camera.recorderId)) return;
       const address = await url(quality);
       if (dead) return;
-      live = player(address);
+      live = player(address, () => {
+        // One refusal is enough: stop, so the recorder doesn't lock the account.
+        refused.add(camera.recorderId);
+        live.stop();
+        onRefused?.(camera);
+      });
       picture.replaceChildren(live.node);
       live.start();
     };
@@ -67,9 +80,11 @@ export function makeTile(camera, { url, delay = 0, quality = 's', onPlaying } = 
         const position = live?.node.video?.currentTime ?? 0;
         if (position > 0 && !seen) { seen = true; onPlaying?.(); }
         const { frozen, reconnect } = watch.check(position, Date.now());
-        cover.hidden = !frozen;
-        if (frozen) cover.textContent = whyNoPicture(camera, canPlayH265);
-        if (reconnect) connect();
+        const locked = refused.has(camera.recorderId);
+        cover.hidden = !frozen && !locked;
+        if (locked) cover.textContent = 'The recorder refused the password. Type it again in Setup.';
+        else if (frozen) cover.textContent = whyNoPicture(camera, canPlayH265);
+        if (reconnect && !locked) connect();
       }, 500);
     }, delay);
   }
