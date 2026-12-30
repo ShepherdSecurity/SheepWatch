@@ -4,6 +4,7 @@ import { DecodeTrouble } from './wall-logic.js';
 // the live screen is left, so Setup can show them. The report never holds a name, address or password.
 export const HEALTH_WINDOW = 5 * 60 * 1000;
 const LONG_WAIT = 1000; // a gap in the data worth remembering
+const MAX_FPS = 120; // more than any camera sends, so a bigger rise is a wrong reading
 /** video address -> true when it's decoded on the graphics card. Filled by the app; empty in a browser. */
 export const decoders = new Map();
 
@@ -12,12 +13,12 @@ export class Health {
 
   record(key) {
     let r = this.records.get(key);
-    if (!r) this.records.set(key, r = { lost: [], decoder: null, stops: [], waits: [], drops: [], rates: [], arrivals: [], gaps: [], lastGap: 0, marks: [], lastData: null, bytes: 0, dropped: 0, at: null });
+    if (!r) this.records.set(key, r = { lost: [], decoder: null, stops: [], waits: [], drops: [], rates: [], arrivals: [], gaps: [], player: null, unseen: false, fps: null, kbps: null, lastGap: 0, marks: [], lastData: null, bytes: 0, dropped: 0, at: null });
     return r;
   }
 
   /** A new player for this picture: its counters start from nothing. */
-  begin(key) { this.live.add(key); Object.assign(this.record(key), { marks: [], gaps: [], lastGap: 0, lastData: null, bytes: 0, dropped: 0 }); }
+  begin(key) { this.live.add(key); Object.assign(this.record(key), { marks: [], gaps: [], player: null, unseen: false, fps: null, kbps: null, lastGap: 0, lastData: null, bytes: 0, dropped: 0 }); }
 
   /** The picture moves. */
   back(key, now) { this.trouble.back(key, now); }
@@ -48,17 +49,29 @@ export class Health {
   }
 
   /**
-   * @param seen {codec, width, height, frames, dropped, behind, frozen, decoder, gap, catching}; frames and
-   *   dropped count up from the start, gap is the longest hole in the frames shown since the last sample
+   * @param seen {player, codec, width, height, frames, dropped, behind, frozen, decoder, gap, catching, unseen};
+   *   frames and dropped are the player's own totals, gap is the longest hole in the frames shown since the last
+   *   sample, unseen means nobody can see the picture (covered, not faded in yet, or the window is away)
    */
   sample(key, seen, now) {
     const r = this.record(key);
+    // Totals only mean something next to earlier ones from the same player, and only if they could be true.
+    const other = r.player !== null && seen.player !== r.player;
+    const last = r.marks.at(-1);
+    const most = last ? MAX_FPS * ((now - last.now) / 1000 + 1) : Infinity;
+    if (other || (last && (seen.frames - last.frames > most || seen.dropped - r.dropped > most))) {
+      r.marks = [];
+      r.dropped = seen.dropped;
+    }
+    r.player = seen.player ?? null;
     r.marks.push({ now, frames: seen.frames, bytes: r.bytes });
     while (r.marks.length > 2 && now - r.marks[1].now >= 4000) r.marks.shift();
     const first = r.marks[0], seconds = (now - first.now) / 1000;
-    r.fps = seconds > 0 ? Math.max(0, (seen.frames - first.frames) / seconds) : null;
-    r.kbps = seconds > 0 ? (r.bytes - first.bytes) * 8 / 1000 / seconds : null;
-    const lost = seen.dropped - r.dropped;
+    r.fps = seconds > 0 ? Math.max(0, (seen.frames - first.frames) / seconds) : r.fps; // one mark is no rate: keep the last one
+    r.kbps = seconds > 0 ? (r.bytes - first.bytes) * 8 / 1000 / seconds : r.kbps;
+    // The browser counts frames of a picture nobody can see as dropped, and reports some of them a sample late.
+    const lost = seen.unseen || r.unseen ? 0 : seen.dropped - r.dropped;
+    r.unseen = !!seen.unseen;
     // A hole only counts when the browser says it dropped frames; its count can come one sample late.
     if (lost > 0) r.drops.push([now, lost, seen.gap === undefined ? null : Math.max(1, Math.min(lost, Math.max(seen.gap, r.lastGap)))]);
     r.lastGap = seen.gap ?? 0;
@@ -98,6 +111,9 @@ export class Health {
 }
 
 export const health = new Health();
+
+/** For a second player of a picture that's already being measured: it writes nothing down. */
+export const unmeasured = { begin() {}, data() {}, stop() {}, lost() {}, sample() {}, back() {}, end() {} };
 
 const show = (n, digits = 0) => (Number.isFinite(n) ? n.toFixed(digits) : '?');
 

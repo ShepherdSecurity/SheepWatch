@@ -151,3 +151,53 @@ test('the engine is read a whole line at a time', () => {
   out.emit('end');
   assert.deepEqual(lines, ['one rtsp://u:pass@h/x', 'two']);
 });
+
+const reading = (player, frames, dropped) => ({ player, codec: 'H265', width: 640, height: 360, frames, dropped, behind: 1, frozen: false });
+
+test("a second player's totals are never counted as new drops", () => {
+  const h = new Health(), grid = {}, small = {};
+  h.begin('as');
+  for (let t = 1; t <= 10; t++) h.sample('as', reading(grid, 90000 + t * 10, 77), t * 500);
+  const before = h.read('as');
+  for (let t = 11; t <= 20; t++) h.sample('as', t % 2 ? reading(small, t * 10, 1) : reading(grid, 90000 + t * 10, 77), t * 500);
+  h.sample('as', reading(grid, 90210, 77), 10500);
+  h.sample('as', reading(grid, 90220, 77), 11000);
+  assert.equal(h.read('as').dropped, before.dropped);
+  assert.equal(h.read('as').fps, before.fps);
+});
+
+test('a new player after a reconnect counts from nothing', () => {
+  const h = new Health(), first = {}, second = {};
+  h.begin('as');
+  h.sample('as', reading(first, 100, 8), 500);
+  h.begin('as');
+  h.sample('as', reading(second, 10, 2), 1000);
+  h.sample('as', reading(second, 20, 2), 1500);
+  assert.equal(h.read('as').dropped, 10);
+  assert.equal(h.read('as').fps, 20);
+});
+
+test("a rise bigger than any camera could send is thrown out", () => {
+  const h = new Health(), p = {};
+  h.begin('as');
+  h.sample('as', reading(p, 100, 2), 500);
+  h.sample('as', reading(p, 110, 2), 1000);
+  h.sample('as', reading(p, 40000, 13620), 1500);
+  assert.equal(h.read('as').dropped, 2);
+  assert.equal(h.read('as').fps, 20); // the last good figure stays
+  h.sample('as', reading(p, 40010, 13621), 2000);
+  assert.equal(h.read('as').dropped, 3);
+  assert.equal(h.read('as').fps, 20);
+});
+
+test('frames of a picture nobody can see are not counted as dropped', () => {
+  const h = new Health(), p = {};
+  h.begin('as');
+  h.sample('as', reading(p, 100, 2), 500);
+  h.sample('as', { ...reading(p, 115, 17), unseen: true }, 1000);
+  h.sample('as', { ...reading(p, 130, 32), unseen: true }, 1500);
+  h.sample('as', reading(p, 145, 38), 2000); // counted late
+  assert.equal(h.read('as').dropped, 2);
+  h.sample('as', reading(p, 160, 39), 2500);
+  assert.equal(h.read('as').dropped, 3);
+});

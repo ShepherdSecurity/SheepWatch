@@ -3,7 +3,7 @@ import { el } from './dom.js';
 import { VideoRTC } from './player/video-rtc.js';
 import { FreezeWatch, Retry, whyNoPicture, isRefusal } from './wall-logic.js';
 import { holdUntilBuffered, ready } from './buffer.js';
-import { decoders, health } from './health.js';
+import { decoders, health, unmeasured } from './health.js';
 import { DropRuns } from './drop-runs.js';
 
 class Video extends VideoRTC {
@@ -42,7 +42,7 @@ const codecOf = (p, camera) => {
 
 const canPlayH265 = !!window.MediaSource?.isTypeSupported('video/mp4; codecs="hvc1.1.6.L153.B0"');
 
-function player(url, { onrefused, onlost, onwhy }, key) {
+function player(url, { onrefused, onlost, onwhy }, key, health) {
   const p = new Video();
   Object.assign(p, { onrefused, onwhy, onlost: why => onlost(why, p) });
   health.begin(key);
@@ -56,12 +56,12 @@ function player(url, { onrefused, onlost, onwhy }, key) {
 }
 
 /** Writes down what one player is showing right now. */
-function measure(key, p, camera, frozen) {
+function measure(health, key, p, camera, frozen, unseen) {
   const v = p?.video;
   if (!v) return;
   const quality = v.getVideoPlaybackQuality?.();
   health.sample(key, {
-    codec: codecOf(p, camera),
+    player: p, unseen, codec: codecOf(p, camera),
     width: v.videoWidth, height: v.videoHeight, frames: quality?.totalVideoFrames ?? 0, dropped: quality?.droppedVideoFrames ?? 0,
     behind: ready(v.buffered, v.currentTime).ahead, frozen,
     gap: p.runs?.take(), catching: !v.paused && v.playbackRate > 1,
@@ -90,14 +90,17 @@ function drawSample(canvas, n, t) {
  * @param camera  {id, name, codec, sample}
  * @param opts.url  async (quality 's'|'f') => address of that stream
  * @param opts.delay ms before connecting, so a full page doesn't hit the recorder at once
+ * @param opts.measured false for a second player of a picture that's already being measured
+ * @param opts.covered () => true while something lies over this picture
  */
-export function makeTile(camera, { url, delay = 0, quality = 's', onPlaying, refused = new Set(), onRefused } = {}) {
+export function makeTile(camera, { url, delay = 0, quality = 's', onPlaying, refused = new Set(), onRefused, measured = true, covered = () => false } = {}) {
   const picture = el('div', { class: 'picture' });
   const cover = el('div', { class: 'cover', hidden: true });
   const node = el('div', { class: 'tile' }, picture, cover, el('div', { class: 'name' }, camera.name));
   let live = null, watch = null, dead = false, seen = false;
   let timer = null, starter = null, stopRetry = () => {};
   const key = `${camera.id}${quality}`;
+  const record = measured ? health : unmeasured;
 
   if (camera.sample) {
     const canvas = el('canvas', { width: 320, height: 180 });
@@ -145,14 +148,14 @@ export function makeTile(camera, { url, delay = 0, quality = 's', onPlaying, ref
         onwhy: text => { error = text; },
         onlost: (why, from) => {
           if (dead || from !== live?.node) return;
-          health.lost(key, why, Date.now(), { codec: codecOf(from, camera), error: from.video?.error?.message });
+          record.lost(key, why, Date.now(), { codec: codecOf(from, camera), error: from.video?.error?.message });
           keep();
           drop();
           picture.replaceChildren(...(still ? [still] : []));
           show(watch.frozen);
           pending = setTimeout(connect, retry.next());
         },
-      }, key);
+      }, key, record);
       watch.restarted(Date.now());
       picture.prepend(live.node); // under the old frame until it moves
       live.start();
@@ -166,19 +169,20 @@ export function makeTile(camera, { url, delay = 0, quality = 's', onPlaying, ref
         const { frozen, reconnect } = watch.check(position, Date.now());
         if (position > 0 && !frozen) {
           retry.moving(Date.now());
-          health.back(key, Date.now());
+          record.back(key, Date.now());
           still?.remove();
           still = null;
         }
         show(frozen);
-        measure(key, live?.node, camera, frozen || refused.has(camera.recorderId));
+        measure(record, key, live?.node, camera, frozen || refused.has(camera.recorderId),
+          document.hidden || covered() || !!node.closest('.waiting, .full:not(.ready)'));
         if (reconnect && !pending && !refused.has(camera.recorderId)) {
-          health.lost(key, 'no movement', Date.now());
+          record.lost(key, 'no movement', Date.now());
           connect();
         }
       }, 500);
     }, delay);
     stopRetry = () => clearTimeout(pending);
   }
-  return { node, camera, key, stop() { dead = true; health.end(key, Date.now()); clearTimeout(starter); clearInterval(timer); stopRetry(); live?.stop(); node.remove(); } };
+  return { node, camera, key, stop() { dead = true; record.end(key, Date.now()); clearTimeout(starter); clearInterval(timer); stopRetry(); live?.stop(); node.remove(); } };
 }
