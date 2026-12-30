@@ -67,6 +67,16 @@ export function more(state, host, { act, say, draw }) {
     state.pinSet && button('Turn PIN off', () => change(() => host.setPin('')), { class: 'quiet' }),
     el('label', { class: 'tick' }, auto, ' Start with Windows in kiosk mode'));
 
+  const decoding = el('select', {
+    'aria-label': 'Video decoding',
+    onchange: e => {
+      if (!confirm('SheepWatch restarts to change this. Restart now?')) { e.target.value = state.decoding; return; }
+      host.setDecoding(e.target.value).then(() => say('Restarting…'), err => say(err.message));
+    },
+  }, ...[['auto', 'Automatic'], ['graphics', 'Graphics card'], ['processor', 'Processor only']].map(([v, t]) => el('option', { value: v, selected: v === state.decoding }, t)));
+  const video = el('div', { class: 'card' }, el('h2', {}, 'Video decoding'),
+    el('p', {}, 'If pictures smear, freeze or flash with many cameras, try Processor only. It makes the processor work harder.'), decoding);
+
   const backup = el('div', { class: 'card' }, el('h2', {}, 'Back up or move to another PC'),
     el('p', {}, 'Passwords are never in the file. After importing, type each recorder’s password again.'),
     button('Export settings', async () => { if (await host.export()) say('Saved the settings file.'); }),
@@ -78,5 +88,5 @@ export function more(state, host, { act, say, draw }) {
       await draw();
     }, { class: 'quiet' }));
 
-  return [state.cameras.length ? order : null, state.cameras.length ? views : null, state.cameras.length ? condition : null, locking, backup].filter(Boolean);
+  return [state.cameras.length ? order : null, state.cameras.length ? views : null, state.cameras.length ? condition : null, video, locking, backup].filter(Boolean);
 }

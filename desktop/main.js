@@ -10,6 +10,7 @@ import { loadConfig } from './config-store.js';
 import { Recorders } from './recorders.js';
 import { BRANDS } from './brands.js';
 import { PinGate } from './pin.js';
+import { applyDecoding, decodingOf, Decoders } from './decoding.js';
 import { isKiosk, windowOptions, secondStart } from './kiosk.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -26,6 +27,9 @@ function start() {
   let awake = null;
   const configFile = join(app.getPath('userData'), 'config.json');
   const exe = app.isPackaged ? join(process.resourcesPath, 'go2rtc', 'go2rtc.exe') : join(here, '..', 'vendor', 'go2rtc', 'go2rtc.exe');
+  const decodingNow = decodingOf(loadConfig(configFile).config); // changing it needs a restart
+  applyDecoding(decodingNow, app.commandLine);
+  const decoders = new Decoders();
   let recorders = null;
   const log = createLog({ file: join(app.getPath('userData'), 'sheepwatch.log'), hidden: () => recorders?.privateWords() ?? [] });
   const engine = new Engine({ exe, dir: join(app.getPath('userData'), 'engine'), log });
@@ -57,6 +61,13 @@ function start() {
     win = new BrowserWindow(windowOptions(kiosk, join(here, 'preload.cjs')));
     if (!kiosk) win.maximize();
     win.once('ready-to-show', () => win.show());
+    decoders.clear();
+    try {
+      // Only listens to Chromium's media log, for Camera health.
+      win.webContents.debugger.attach('1.3');
+      win.webContents.debugger.on('message', (_e, method, params) => decoders.take(method, params));
+      win.webContents.debugger.sendCommand('Media.enable').catch(e => log(e.message));
+    } catch (e) { log(e.message); }
     win.loadURL(`${SCHEME}://app/index.html`);
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(`${SCHEME}://app/`)) e.preventDefault(); });
@@ -114,6 +125,7 @@ function start() {
       ...recorders.view(),
       locked: locked(),
       autostart: autostart(),
+      decodingNow,
     }), { setup: false });
     handle('sw:unlock', value => { gate.check(pin(), value); unlocked = true; }, { setup: false });
     handle('sw:lock', () => { unlocked = false; }, { setup: false });
@@ -138,6 +150,14 @@ function start() {
     handle('sw:removeView', id => recorders.removeView(id));
     handle('sw:startOn', id => recorders.startOn(id));
     handle('sw:setPin', value => { recorders.setPin(value); unlocked = true; });
+    handle('sw:setDecoding', value => {
+      if (!recorders.setDecoding(value)) return;
+      log(`video decoding set to ${value}; restarting`);
+      // A moment for the answer to reach the page.
+      setTimeout(() => { quitting = true; app.relaunch(); app.quit(); }, 200);
+    });
+    handle('sw:decodeTrouble', () => log(`video decode errors on 2 or more cameras within a minute (decoding: ${decodingNow})`), { setup: false });
+    handle('sw:decoders', () => decoders.list(), { setup: false });
     handle('sw:autostart', on => app.setLoginItemSettings({ openAtLogin: !!on, args: ['--kiosk'] }));
     handle('sw:export', async () => {
       const r = await dialog.showSaveDialog(win, { defaultPath: 'sheepwatch-settings.json', filters: [{ name: 'Settings', extensions: ['json'] }] });

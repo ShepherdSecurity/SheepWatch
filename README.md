@@ -39,6 +39,8 @@ First step, to prove it works with your recorder: **Setup** → open the recorde
 
 **Choppy video?** Pictures run a second or two behind live so they stay smooth. Watch Show all for 5 minutes, then copy the report from Setup → Camera health. The app's log is `%APPDATA%\SheepWatch\sheepwatch.log`.
 
+**Pictures smearing, freezing or flashing with many cameras?** **Setup** → **Video decoding** → **Processor only**. SheepWatch restarts, and the processor works harder. **Automatic** uses the graphics card and offers to switch when two or more cameras have video errors within a minute. Camera health shows decode errors, reconnects and what decodes each picture.
+
 **Forgot the PIN?** Close SheepWatch, open `%APPDATA%\SheepWatch\config.json` in Notepad, delete the line that starts with `"pin":`, save, and open SheepWatch again.
 
 ## Volunteer guide (print this)
@@ -50,7 +52,7 @@ First step, to prove it works with your recorder: **Setup** → open the recorde
 3. **Go back:** click again, or press Esc.
 4. **Right-click a camera** (or press and hold) to see how its picture is doing.
 5. **More or fewer on screen:** use **−** and **+** at the bottom. Extra cameras turn by page.
-6. **"No picture, trying again":** that camera isn't showing live right now. Tell whoever looks after the cameras. Don't count on it until the picture is back.
+6. **A grey picture that says "Reconnecting", or "No picture":** that camera isn't showing live right now. Tell whoever looks after the cameras. Don't count on it until the picture is back.
 
 ## For developers
 

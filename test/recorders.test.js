@@ -87,7 +87,7 @@ test('saved passwords never reach the page or the settings file readable; editin
   await r.removeCamera(r.view().cameras[0].id);
   assert.equal(r.view().recorders.length, 1);
   await r.removeRecorder(r.view().recorders[0].id);
-  assert.deepEqual(r.view(), { recorders: [], cameras: [], views: [], viewId: null, perPage: 0, seconds: 15, pinSet: false });
+  assert.deepEqual(r.view(), { recorders: [], cameras: [], views: [], viewId: null, perPage: 0, seconds: 15, pinSet: false, decoding: 'auto' });
   r.prefs({ perPage: 12, seconds: 30 });
   r.prefs({ perPage: -1, seconds: 1 });
   assert.deepEqual([r.view().perPage, r.view().seconds], [12, 30]);

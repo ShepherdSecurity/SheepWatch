@@ -52,6 +52,9 @@ export class Rotation {
 export class FreezeWatch {
   constructor(now) { this.moved = now; this.tried = now; this.last = null; this.frozen = false; }
 
+  /** A new connection: its position counts from the start, and it gets the full wait before another try. */
+  restarted(now) { this.tried = now; this.last = null; }
+
   /** @param position how far the video has played. Returns {frozen, reconnect}. */
   check(position, now) {
     if (position > 0 && position !== this.last) { this.last = position; this.moved = now; this.frozen = false; }
@@ -62,10 +65,43 @@ export class FreezeWatch {
   }
 }
 
-export function whyNoPicture(camera, canPlayH265) {
-  return camera.codec === 'H265' && !canPlayH265
-    ? "No picture: this PC can't show H.265. Set this camera's sub-stream to H.264 in the recorder."
-    : 'No picture, trying again';
+/** @param seen {quality 's'|'f', error: what the engine said, hadData: did any video ever arrive} */
+export function whyNoPicture(camera, canPlayH265, { quality = 's', error = '', hadData = true } = {}) {
+  if ((camera.codec === 'H265' && !canPlayH265) || /codecs not matched.*(h265|hevc)/i.test(error)) {
+    return "No picture: this PC can't show H.265. Set this camera's sub-stream to H.264 in the recorder.";
+  }
+  if (quality === 's' && /\b(404|453|454)\b|not found|DESCRIBE|no media|codecs not matched/i.test(error)) {
+    return 'No small picture: the sub-stream may be turned off in the recorder. Trying again';
+  }
+  return error || !hadData ? 'No picture: no data from the camera, trying again' : 'No picture, trying again';
+}
+
+export const RETRY_STEPS = [0, 2000, 5000, 15000];
+export const HEALTHY_AFTER = 30000;
+
+/** How long to wait before connecting again: at once, then 2, 5 and 15 s. A picture that fails again soon
+ *  after coming back keeps climbing, so a bad stream never restarts in a tight loop. */
+export class Retry {
+  tries = 0;
+  since = null;
+  next() { this.since = null; return RETRY_STEPS[Math.min(this.tries++, RETRY_STEPS.length - 1)]; }
+  moving(now) {
+    this.since ??= now;
+    if (now - this.since >= HEALTHY_AFTER) this.tries = 0;
+  }
+}
+
+/** Decode errors on 2 or more cameras within a minute point at the graphics card. Says so once. */
+export class DecodeWatch {
+  errors = new Map();
+  said = false;
+  add(cameraId, now) {
+    this.errors.set(cameraId, now);
+    for (const [id, at] of this.errors) if (now - at >= 60000) this.errors.delete(id);
+    if (this.said || this.errors.size < 2) return false;
+    this.said = true;
+    return true;
+  }
 }
 
 export const sampleCameras = (n = 39) => Array.from({ length: n }, (_, i) => ({ id: `sample${i + 1}`, name: `Sample camera ${i + 1}`, sample: true, big: false }));
