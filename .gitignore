@@ -6,3 +6,4 @@ vendor/
 *.log
 engine.json
 config.json
+build/release-notes.md

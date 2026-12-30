@@ -178,7 +178,7 @@ export function showWall(root, { cameras: all, views = [], viewId = null, perPag
       ...(paging || []),
       button('Full screen', () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())),
       !kiosk && arranger && button('Arrange', arrange),
-      !kiosk && onSetup && button('Setup', onSetup),
+      !kiosk && onSetup && Object.assign(button('Setup', onSetup), { className: 'setup-button' }),
     ].filter(Boolean));
   }
 

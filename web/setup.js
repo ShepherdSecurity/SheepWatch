@@ -2,8 +2,9 @@
 import { el, field } from './dom.js';
 import { more } from './setup-more.js';
 import { showReplayCheck } from './replay-check.js';
+import { updatePanel } from './update-panel.js';
 
-export function showSetup(root, host, { done }) {
+export function showSetup(root, host, { done, viewId = () => null }) {
   const note = el('p', { class: 'note', role: 'status' });
   const say = text => { note.textContent = text; };
   /** Runs one action with the button locked, and shows the reason if it fails. */
@@ -75,10 +76,13 @@ export function showSetup(root, host, { done }) {
       },
     }, el('h2', {}, 'Add by address'), el('p', {}, 'For anything else: UniFi Protect, Hanwha, Digital Watchdog, single cameras.'), aName.row, full.row, small.row, aUser.row, aPass.row, addOne);
 
+    const update = host.updateState ? await host.updateState() : null;
+    const version = update && updatePanel(host, update, { say, later: done, viewId });
     const list = state.recorders.map(r => recorderCard(r, state.cameras.filter(c => c.recorderId === r.id)));
     root.replaceChildren(el('div', { class: 'setup' },
       el('div', { class: 'bar-top' }, el('h1', {}, 'Setup'), el('button', { type: 'button', onclick: done }, 'Done')),
-      note, ...list, connect, results, byAddress, ...more(state, host, { act, say, draw })));
+      // A waiting update goes on top; otherwise the version sits at the bottom.
+      ...[note, update?.newer && version, ...list, connect, results, byAddress, ...more(state, host, { act, say, draw }), !update?.newer && version].filter(Boolean)));
   }
 
   function recorderCard(r, cameras) {

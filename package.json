@@ -1,7 +1,7 @@
 {
   "name": "sheepwatch",
   "productName": "SheepWatch",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "SheepWatch: live cameras from different brands on one screen",
   "author": "Shepherd Security",
   "private": true,
@@ -21,13 +21,46 @@
     "appId": "mn.shepherdsecurity.sheepwatch",
     "productName": "SheepWatch",
     "copyright": "Shepherd Security",
-    "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["desktop/**/*", "web/**/*", "package.json"],
-    "extraResources": [
-      { "from": "vendor/go2rtc", "to": "go2rtc" },
-      { "from": "third-party/go2rtc-LICENSE.txt", "to": "go2rtc/LICENSE.txt" }
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "desktop/**/*",
+      "web/**/*",
+      "package.json"
     ],
-    "win": { "target": ["nsis"], "signAndEditExecutable": false, "artifactName": "SheepWatch-Setup-${version}.exe" },
-    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true, "shortcutName": "SheepWatch", "include": "build/installer.nsh" }
+    "extraResources": [
+      {
+        "from": "vendor/go2rtc",
+        "to": "go2rtc"
+      },
+      {
+        "from": "third-party/go2rtc-LICENSE.txt",
+        "to": "go2rtc/LICENSE.txt"
+      }
+    ],
+    "publish": {
+      "provider": "github",
+      "owner": "ShepherdSecurity",
+      "repo": "SheepWatch"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "signAndEditExecutable": false,
+      "artifactName": "SheepWatch-Setup-${version}.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "SheepWatch",
+      "include": "build/installer.nsh"
+    }
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
   }
 }
