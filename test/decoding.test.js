@@ -3,10 +3,14 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { applyDecoding, decodingOf, Decoders } from '../desktop/decoding.js';
+import { applyDecoding, decodingOf, decodingFor, graphicsLine, Decoders } from '../desktop/decoding.js';
+import { saveConfig } from '../desktop/config-store.js';
+import { createLog } from '../desktop/log.js';
+import { createUpdates } from '../desktop/updates.js';
+import { headline } from '../web/update-text.js';
 import { Recorders } from '../desktop/recorders.js';
 import { Health, describeReading, report } from '../web/health.js';
-import { DecodeWatch, FreezeWatch, Retry, whyNoPicture } from '../web/wall-logic.js';
+import { DecodeTrouble, FreezeWatch, Retry, troubleAdvice, whyNoPicture, H265_ADVICE } from '../web/wall-logic.js';
 
 test('only Processor only turns the graphics decoder off', () => {
   for (const [setting, on] of [['processor', true], ['graphics', false], ['auto', false]]) {
@@ -29,13 +33,86 @@ test('the setting is saved without restarting the video engine', () => {
   assert.equal('decoding' in r.exportData(), false); // it belongs to this PC
 });
 
-test('Automatic speaks up once, after errors on 2 cameras in a minute', () => {
-  const w = new DecodeWatch();
-  assert.equal(w.add('a', 0), false);
-  assert.equal(w.add('a', 1000), false); // one bad camera isn't the graphics card
-  assert.equal(w.add('b', 70000), false); // over a minute apart
-  assert.equal(w.add('c', 80000), true);
-  assert.equal(w.add('d', 81000), false);
+const fails = (t, at, ...ids) => ids.forEach(id => t.error(`${id}s`, at));
+const returns = (t, at, ...ids) => ids.forEach(id => t.back(`${id}s`, at));
+
+test('a short failure is only logged, and the third one in an hour is shown', () => {
+  const t = new DecodeTrouble();
+  fails(t, 0, 'a');
+  assert.equal(t.tick(30000), false); // one bad camera isn't the graphics card
+  returns(t, 30000, 'a');
+  for (const at of [100000, 700000]) {
+    fails(t, at, 'a', 'b');
+    assert.equal(t.tick(at + 9000), false);
+    returns(t, at + 9000, 'a', 'b');
+    assert.equal(t.tick(at + 20000), false);
+  }
+  fails(t, 1300000, 'a', 'b');
+  assert.equal(t.tick(1300000), true);
+  assert.deepEqual(t.cameraIds(), ['a', 'b']);
+});
+
+test('trouble that lasts over 10 s is shown, and goes away after 2 minutes with every camera fine', () => {
+  const t = new DecodeTrouble();
+  fails(t, 0, 'a', 'b');
+  assert.equal(t.tick(9000), false);
+  assert.equal(t.tick(10000), true);
+  returns(t, 11000, 'a');
+  assert.equal(t.tick(200000), true); // b is still without a picture
+  returns(t, 200000, 'b');
+  assert.equal(t.tick(201000), true);
+  assert.equal(t.tick(300000, false), true); // in Setup: not watched, so not known to be fine
+  assert.equal(t.tick(400000), true);
+  fails(t, 450000, 'a');
+  returns(t, 451000, 'a');
+  assert.equal(t.tick(452000), true);
+  assert.equal(t.tick(571000), true);
+  assert.equal(t.tick(572000), false);
+  assert.deepEqual(t.cameraIds(), []);
+});
+
+const cams = codec => [{ id: 'a', name: 'Door', codec }, { id: 'b', name: 'Hall', codec }];
+
+test('H.265 cameras get their own advice and are never offered Processor only', () => {
+  const advice = troubleAdvice({ cameras: cams('H265'), ids: ['a', 'b'], decoding: 'auto' });
+  assert.deepEqual(advice, { text: H265_ADVICE, names: ['Door', 'Hall'], offer: false });
+  const mixed = [...cams('H264'), { id: 'c', name: 'Lot', codec: 'H265' }];
+  assert.equal(troubleAdvice({ cameras: mixed, ids: ['a', 'b'], decoding: 'auto' }).offer, false);
+  assert.equal(troubleAdvice({ cameras: cams('H264'), ids: ['a'], decoding: 'auto' }).offer, true);
+  assert.equal(troubleAdvice({ cameras: cams('H264'), ids: ['a'], decoding: 'graphics' }).offer, false);
+  // What was seen playing wins over what the recorder said when it was added.
+  assert.equal(troubleAdvice({ cameras: cams('H265'), ids: ['a'], decoding: 'auto', seen: () => 'H264' }).offer, true);
+});
+
+test('Processor only is refused with H.265 cameras and allowed with H.264 only', () => {
+  const make = codec => {
+    const file = join(mkdtempSync(join(tmpdir(), 'sw-')), 'config.json');
+    saveConfig(file, { cameras: cams(codec), recorders: [], views: [] });
+    return new Recorders({ file, safeStorage: {} });
+  };
+  assert.throws(() => make('H265').setDecoding('processor'), /H\.265/);
+  assert.equal(make('H264').setDecoding('processor'), true);
+  assert.equal(decodingFor({ decoding: 'processor', cameras: cams('H265') }), 'auto'); // saved by an older version
+  assert.equal(decodingFor({ decoding: 'processor', cameras: cams('H264') }), 'processor');
+});
+
+test('the log says what the graphics are and why decoding failed, with no names, addresses or passwords', () => {
+  const line = graphicsLine({
+    info: { gpuDevice: [{ vendorId: 0x8086, deviceId: 0x46a6, driverVersion: '31.0.101', active: true }] },
+    saved: 'processor', running: 'auto', argv: ['--kiosk', '--user-data-dir=C:\\Users\\Pat', '--use-angle=d3d9', 'x'],
+  });
+  assert.equal(line, 'graphics card: vendor 8086 device 46a6; driver: 31.0.101; video decoding: processor (running auto: H.265 cameras); switches: --kiosk --user-data-dir --use-angle=d3d9');
+  const written = [];
+  const log = createLog({ file: join(mkdtempSync(join(tmpdir(), 'sw-')), 'a.log'), hidden: () => ['Camera 3', 'hunter22'], echo: l => written.push(l) });
+  log('decode error on cam #3 (H265): PIPELINE_ERROR_DECODE at rtsp://admin:hunter22@10.0.0.9/ch1');
+  assert.match(written[0], /cam #3 \(H265\): PIPELINE_ERROR_DECODE/);
+  assert.doesNotMatch(written[0], /hunter22|10\.0\.0\.9|admin/);
+  assert.match(report({ cameras: [], graphicsLog: [line] }), /driver: 31\.0\.101/);
+});
+
+test('a copy built by hand says it cannot update itself', () => {
+  const u = createUpdates({ updater: null, current: '0.2.0', handBuilt: true });
+  assert.equal(headline(u.view()), "This copy can't update itself");
 });
 
 test('reconnects at once, then 2, 5 and 15 s, with no tight loop', () => {
@@ -70,8 +147,8 @@ test('the picture says why it will not play', () => {
 
 test('health counts decode errors and reconnects, and says what decodes the picture', () => {
   const h = new Health();
-  let offered = 0;
-  h.onTrouble = () => offered++;
+  const errors = [];
+  h.onDecodeError = e => errors.push(e.id);
   const seen = { codec: 'H264', width: 640, height: 360, frames: 1, dropped: 0, behind: 1, frozen: false };
   h.sample('as', { ...seen, decoder: 'Graphics card' }, 1000);
   h.lost('as', 'decode error', 2000);
@@ -81,9 +158,9 @@ test('health counts decode errors and reconnects, and says what decodes the pict
   assert.equal(rows['Decode errors, last 5 minutes'], '1');
   assert.equal(rows['Reconnects, last 5 minutes'], '2 (decode error 1, no movement 1)');
   assert.equal(rows['Decoded by'], 'Graphics card');
-  assert.equal(offered, 0);
   h.lost('bs', 'decode error', 5000);
-  assert.equal(offered, 1);
+  assert.deepEqual(errors, ['a', 'b']);
+  assert.equal(h.trouble.tick(20000), true);
   h.sample('as', seen, 400000);
   assert.equal(h.read('as').reconnects, 0);
   assert.match(report({ cameras: [{ id: 'a' }] }, h), /Decoded by Graphics card/);

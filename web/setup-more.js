@@ -1,7 +1,7 @@
 // Setup: camera names, order and size, views, the PIN, start with Windows, backup.
 import { el, field } from './dom.js';
-import { SPEEDS } from './wall-logic.js';
-import { describeReading, report, worstFirst } from './health.js';
+import { SPEEDS, H265_NO_PROCESSOR, h265Cameras, troubleAdvice } from './wall-logic.js';
+import { describeReading, health, report, worstFirst } from './health.js';
 
 export function more(state, host, { act, say, draw }) {
   const button = (label, fn, props = {}) => {
@@ -67,15 +67,23 @@ export function more(state, host, { act, say, draw }) {
     state.pinSet && button('Turn PIN off', () => change(() => host.setPin('')), { class: 'quiet' }),
     el('label', { class: 'tick' }, auto, ' Start with Windows in kiosk mode'));
 
+  const h265 = h265Cameras(state.cameras, c => health.codec(c.id));
   const decoding = el('select', {
     'aria-label': 'Video decoding',
     onchange: e => {
       if (!confirm('SheepWatch restarts to change this. Restart now?')) { e.target.value = state.decoding; return; }
       host.setDecoding(e.target.value).then(() => say('Restarting…'), err => say(err.message));
     },
-  }, ...[['auto', 'Automatic'], ['graphics', 'Graphics card'], ['processor', 'Processor only']].map(([v, t]) => el('option', { value: v, selected: v === state.decoding }, t)));
+  }, ...[['auto', 'Automatic'], ['graphics', 'Graphics card'], ['processor', 'Processor only']].map(([v, t]) => el('option', { value: v, selected: v === state.decoding, disabled: v === 'processor' && h265.length > 0 }, t)));
+  // A waiting message about the graphics card. It goes away here too once it's over.
+  const advice = health.trouble.shown && troubleAdvice({ cameras: state.cameras, ids: health.trouble.cameraIds(), decoding: state.decoding, seen: c => health.codec(c.id) });
+  const warning = advice && el('p', { class: 'warning', role: 'alert' }, `${advice.offer ? 'Several cameras had video errors.' : advice.text} ${advice.names.join(', ')}`);
+  if (warning) {
+    const timer = setInterval(() => { if (!health.trouble.shown || !warning.isConnected) { warning.remove(); clearInterval(timer); } }, 1000);
+  }
   const video = el('div', { class: 'card' }, el('h2', {}, 'Video decoding'),
-    el('p', {}, 'If pictures smear, freeze or flash with many cameras, try Processor only. It makes the processor work harder.'), decoding);
+    warning,
+    el('p', {}, h265.length ? `${H265_NO_PROCESSOR} ${h265.map(c => c.name).join(', ')}` : 'If pictures smear, freeze or flash with many cameras, try Processor only. It makes the processor work harder.'), decoding);
 
   const backup = el('div', { class: 'card' }, el('h2', {}, 'Back up or move to another PC'),
     el('p', {}, 'Passwords are never in the file. After importing, type each recorder’s password again.'),

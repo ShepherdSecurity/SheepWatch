@@ -20,10 +20,10 @@ export function plainNotes(notes) {
 }
 
 /** @param updater electron-updater's autoUpdater, or null when run from source */
-export function createUpdates({ updater, current, changed = () => {}, log = () => {}, now = Date.now }) {
+export function createUpdates({ updater, current, handBuilt = false, changed = () => {}, log = () => {}, now = Date.now }) {
   // newer: null, or the version waiting. step: idle | checking | downloading | ready | installing
   let step = 'idle', newer = null, notes = [], percent = 0, checkedAt = null, problem = null, checking = null, undo = null;
-  const view = () => ({ current, supported: !!updater, step, newer, notes, percent, checkedAt, problem });
+  const view = () => ({ current, supported: !!updater, handBuilt, step, newer, notes, percent, checkedAt, problem });
   const tell = () => changed(view());
 
   function installFailed() {

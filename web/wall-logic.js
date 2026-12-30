@@ -91,17 +91,73 @@ export class Retry {
   }
 }
 
-/** Decode errors on 2 or more cameras within a minute point at the graphics card. Says so once. */
-export class DecodeWatch {
-  errors = new Map();
-  said = false;
-  add(cameraId, now) {
-    this.errors.set(cameraId, now);
-    for (const [id, at] of this.errors) if (now - at >= 60000) this.errors.delete(id);
-    if (this.said || this.errors.size < 2) return false;
-    this.said = true;
-    return true;
+export const SHORT_TROUBLE = 10000;
+export const FINE_AGAIN = 120000;
+const HOUR = 60 * 60 * 1000;
+
+/** When to say the graphics card is in trouble: decode errors on 2 or more cameras within a minute, and they
+ *  aren't all back within 10 s, or it's the third time in an hour. The message goes away once every camera
+ *  on screen has been fine for 2 minutes. Keys are a camera id and its quality letter. */
+export class DecodeTrouble {
+  recent = new Map(); // camera id -> last decode error, for "2 cameras within a minute"
+  down = new Set();   // pictures that had one and haven't moved since
+  seen = new Map();   // camera id -> last decode error, the cameras the message lists
+  since = null;       // when the trouble going on now started
+  times = [];         // when each one started, in the last hour
+  quiet = null;       // since when everything on screen has been fine
+  shown = false;
+
+  error(key, now) {
+    const id = key.slice(0, -1);
+    this.down.add(key);
+    this.recent.set(id, now);
+    this.seen.set(id, now);
+    this.quiet = null;
+    for (const [other, at] of this.recent) if (now - at >= 60000) this.recent.delete(other);
+    if (this.since !== null || this.recent.size < 2) return;
+    this.since = now;
+    this.times = [...this.times.filter(t => now - t < HOUR), now];
+    if (this.times.length >= 3) this.shown = true;
   }
+
+  /** The picture moves again, or has left the screen. */
+  back(key, now) {
+    if (!this.down.delete(key) || this.down.size || this.since === null) return;
+    if (now - this.since >= SHORT_TROUBLE) this.shown = true;
+    this.since = null;
+    this.recent.clear();
+  }
+
+  /** @param watching whether pictures are on screen; unwatched time doesn't count as fine. Returns `shown`. */
+  tick(now, watching = true) {
+    if (this.since !== null && now - this.since >= SHORT_TROUBLE) this.shown = true;
+    if (!watching || this.down.size) this.quiet = null;
+    else this.quiet ??= now;
+    if (this.shown && this.quiet !== null && now - this.quiet >= FINE_AGAIN) { this.shown = false; this.seen.clear(); this.times = []; }
+    if (!this.shown && this.since === null) for (const [id, at] of this.seen) if (now - at >= HOUR) this.seen.delete(id);
+    return this.shown;
+  }
+
+  cameraIds() { return [...this.seen.keys()]; }
+}
+
+export const H265_ADVICE = "The graphics card had trouble with H.265. Setting these cameras' sub stream to H.264 in the recorder usually fixes this. Recording isn't affected.";
+export const H265_NO_PROCESSOR = "These cameras use H.265, which needs the graphics card. Set their sub stream to H.264 in the recorder to use the processor.";
+
+/** Cameras whose small picture is H.265: what was last seen playing, else what the recorder said. */
+export const h265Cameras = (cameras, seen = () => undefined) => cameras.filter(c => (seen(c) || c.codec) === 'H265');
+
+/** What the message says, or null when there's nothing to say.
+ *  @returns {{text, names, offer}} offer: whether to offer Processor only */
+export function troubleAdvice({ cameras, ids, decoding, seen }) {
+  const h265 = h265Cameras(cameras, seen);
+  const troubled = cameras.filter(c => ids.includes(c.id));
+  const bad = troubled.filter(c => h265.includes(c));
+  if (bad.length) return { text: H265_ADVICE, names: bad.map(c => c.name), offer: false };
+  if (!troubled.length) return null;
+  // Processor only would blank every H.265 camera, so with any on screen it's never offered.
+  const offer = !h265.length && decoding === 'auto';
+  return { text: offer ? 'Several cameras had video errors. SheepWatch can restart and use the processor instead.' : 'Several cameras had video errors.', names: troubled.map(c => c.name), offer };
 }
 
 export const sampleCameras = (n = 39) => Array.from({ length: n }, (_, i) => ({ id: `sample${i + 1}`, name: `Sample camera ${i + 1}`, sample: true, big: false }));

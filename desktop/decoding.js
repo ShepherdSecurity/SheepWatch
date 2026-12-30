@@ -3,6 +3,26 @@
 export const DECODING = ['auto', 'graphics', 'processor'];
 export const decodingOf = config => (DECODING.includes(config?.decoding) ? config.decoding : 'auto');
 
+/** The small pictures are what fills the screen. Without the graphics card, H.265 ones show nothing. */
+export const usesH265 = config => !!config?.cameras?.some(c => c.codec === 'H265');
+export const NO_PROCESSOR = 'These cameras use H.265, which needs the graphics card. Set their sub stream to H.264 in the recorder to use the processor.';
+/** What the app really runs with: a saved Processor only is not used while any camera is H.265. */
+export const decodingFor = config => (decodingOf(config) === 'processor' && usesH265(config) ? 'auto' : decodingOf(config));
+
+/** One line for the log: the graphics card and driver, the decoding setting, and the switches used.
+ *  A switch's value is left out when it looks like a folder, which could hold a person's name. */
+export function graphicsLine({ info, saved, running, argv = [] }) {
+  const gpus = info?.gpuDevice ?? [];
+  const gpu = gpus.find(g => g.active) ?? gpus[0];
+  const hex = n => (Number.isInteger(n) ? n.toString(16).padStart(4, '0') : '?');
+  const card = info?.auxAttributes?.glRenderer || (gpu ? `vendor ${hex(gpu.vendorId)} device ${hex(gpu.deviceId)}` : 'unknown');
+  const driver = gpu?.driverVersion || info?.auxAttributes?.driverVersion || 'unknown';
+  const switches = argv.filter(a => a.startsWith('--')).map(a => (/[\\/]/.test(a) ? a.split('=')[0] : a));
+  if (running === 'processor') switches.push('--disable-accelerated-video-decode');
+  const setting = saved === running ? saved : `${saved} (running ${running}: H.265 cameras)`;
+  return `graphics card: ${card}; driver: ${driver}; video decoding: ${setting}; switches: ${switches.join(' ') || 'none'}`;
+}
+
 /** Must run before the app is ready. Automatic starts with the graphics card. */
 export function applyDecoding(setting, commandLine) {
   if (setting === 'processor') commandLine.appendSwitch('disable-accelerated-video-decode');
