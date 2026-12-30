@@ -4,6 +4,7 @@ import { VideoRTC } from './player/video-rtc.js';
 import { FreezeWatch, Retry, whyNoPicture, isRefusal } from './wall-logic.js';
 import { holdUntilBuffered, ready } from './buffer.js';
 import { decoders, health } from './health.js';
+import { DropRuns } from './drop-runs.js';
 
 class Video extends VideoRTC {
   onopen() {
@@ -26,6 +27,8 @@ class Video extends VideoRTC {
     super.oninit();
     this.video.controls = false;
     this.video.muted = true;
+    this.runs = new DropRuns();
+    this.runs.watch(this.video);
     this.endHold = holdUntilBuffered(this.video, { onStop: () => this.onstall?.() });
     this.video.addEventListener('error', () => this.onlost?.(this.video.error?.code === 3 ? 'decode error' : 'video error'));
   }
@@ -61,6 +64,7 @@ function measure(key, p, camera, frozen) {
     codec: codecOf(p, camera),
     width: v.videoWidth, height: v.videoHeight, frames: quality?.totalVideoFrames ?? 0, dropped: quality?.droppedVideoFrames ?? 0,
     behind: ready(v.buffered, v.currentTime).ahead, frozen,
+    gap: p.runs?.take(), catching: !v.paused && v.playbackRate > 1,
     decoder: decoders.has(v.currentSrc) ? (decoders.get(v.currentSrc) ? 'Graphics card' : 'Processor') : null,
   }, Date.now());
 }

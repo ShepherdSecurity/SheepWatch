@@ -12,12 +12,12 @@ export class Health {
 
   record(key) {
     let r = this.records.get(key);
-    if (!r) this.records.set(key, r = { lost: [], decoder: null, stops: [], waits: [], drops: [], marks: [], lastData: null, bytes: 0, dropped: 0, at: null });
+    if (!r) this.records.set(key, r = { lost: [], decoder: null, stops: [], waits: [], drops: [], rates: [], arrivals: [], gaps: [], lastGap: 0, marks: [], lastData: null, bytes: 0, dropped: 0, at: null });
     return r;
   }
 
   /** A new player for this picture: its counters start from nothing. */
-  begin(key) { this.live.add(key); Object.assign(this.record(key), { marks: [], lastData: null, bytes: 0, dropped: 0 }); }
+  begin(key) { this.live.add(key); Object.assign(this.record(key), { marks: [], gaps: [], lastGap: 0, lastData: null, bytes: 0, dropped: 0 }); }
 
   /** The picture moves. */
   back(key, now) { this.trouble.back(key, now); }
@@ -42,11 +42,15 @@ export class Health {
   data(key, bytes, now) {
     const r = this.record(key);
     r.bytes += bytes;
+    if (r.lastData !== null) r.gaps.push(now - r.lastData);
     if (r.lastData !== null && now - r.lastData >= LONG_WAIT) r.waits.push([now, (now - r.lastData) / 1000]);
     r.lastData = now;
   }
 
-  /** @param seen {codec, width, height, frames, dropped, behind, frozen, decoder}; frames and dropped count up from the start */
+  /**
+   * @param seen {codec, width, height, frames, dropped, behind, frozen, decoder, gap, catching}; frames and
+   *   dropped count up from the start, gap is the longest hole in the frames shown since the last sample
+   */
   sample(key, seen, now) {
     const r = this.record(key);
     r.marks.push({ now, frames: seen.frames, bytes: r.bytes });
@@ -54,11 +58,17 @@ export class Health {
     const first = r.marks[0], seconds = (now - first.now) / 1000;
     r.fps = seconds > 0 ? Math.max(0, (seen.frames - first.frames) / seconds) : null;
     r.kbps = seconds > 0 ? (r.bytes - first.bytes) * 8 / 1000 / seconds : null;
-    if (seen.dropped > r.dropped) r.drops.push([now, seen.dropped - r.dropped]);
+    const lost = seen.dropped - r.dropped;
+    // A hole only counts when the browser says it dropped frames; its count can come one sample late.
+    if (lost > 0) r.drops.push([now, lost, seen.gap === undefined ? null : Math.max(1, Math.min(lost, Math.max(seen.gap, r.lastGap)))]);
+    r.lastGap = seen.gap ?? 0;
+    r.rates.push([now, !!seen.catching]);
+    if (r.gaps.length) r.arrivals.push([now, r.gaps]);
+    r.gaps = [];
     r.dropped = seen.dropped;
     if (seen.decoder) r.decoder = seen.decoder;
     Object.assign(r, { codec: seen.codec, width: seen.width, height: seen.height, behind: seen.behind, frozen: seen.frozen, at: now });
-    for (const list of [r.stops, r.waits, r.drops, r.lost]) while (list.length && (list[0][0] ?? list[0]) <= now - HEALTH_WINDOW) list.shift();
+    for (const list of [r.stops, r.waits, r.drops, r.lost, r.rates, r.arrivals]) while (list.length && (list[0][0] ?? list[0]) <= now - HEALTH_WINDOW) list.shift();
   }
 
   /** The last five minutes up to the last time this picture was on screen, or null if it never was. */
@@ -69,13 +79,20 @@ export class Health {
     const lost = r.lost.filter(([t]) => t > from);
     const reasons = new Map();
     for (const [, why] of lost) reasons.set(why, (reasons.get(why) ?? 0) + 1);
+    const rates = r.rates.filter(([t]) => t > from);
+    const drops = r.drops.filter(([t]) => t > from);
+    const gaps = r.arrivals.filter(([t]) => t > from).flatMap(([, list]) => list).sort((a, b) => a - b);
+    const at = share => gaps[Math.floor((gaps.length - 1) * share)];
     return {
       decoder: r.decoder, decodeErrors: reasons.get('decode error') ?? 0, reconnects: lost.length,
       reasons: [...reasons].map(([why, n]) => `${why} ${n}`).join(', '),
       codec: r.codec, width: r.width, height: r.height, fps: r.fps, kbps: r.kbps, behind: r.behind, frozen: r.frozen, at: r.at,
       stops: r.stops.filter(t => t > from).length,
       longestWait: r.waits.reduce((m, [t, s]) => (t > from ? Math.max(m, s) : m), 0),
-      dropped: r.drops.reduce((n, [t, d]) => (t > from ? n + d : n), 0),
+      dropped: drops.reduce((n, [, d]) => n + d, 0),
+      longestRun: drops.some(([, , run]) => run === null) ? null : drops.reduce((m, [, , run]) => Math.max(m, run), 0),
+      catching: rates.length ? rates.filter(([, on]) => on).length / rates.length : null,
+      arrival: gaps.length ? at(0.95) : null,
     };
   }
 }
@@ -96,17 +113,23 @@ export function describeReading(r) {
     ['Stops, last 5 minutes', String(r.stops)],
     ['Longest wait for data', r.longestWait ? `${show(r.longestWait, 1)} s` : 'under 1 s'],
     ['Dropped frames, last 5 minutes', String(r.dropped)],
+    ['Longest run of dropped frames, last 5 minutes', r.longestRun === null ? '?' : r.longestRun === 1 ? '1 (one at a time)' : String(r.longestRun)],
+    ['Time spent catching up, last 5 minutes', Number.isFinite(r.catching) ? `${show(r.catching * 100)}%` : '?'],
+    ['Uneven arrival', Number.isFinite(r.arrival) ? `1 in 20 pieces of video comes more than ${show(r.arrival)} ms after the one before` : '?'],
     ['Decode errors, last 5 minutes', String(r.decodeErrors)],
     ['Reconnects, last 5 minutes', r.reconnects ? `${r.reconnects} (${r.reasons})` : '0'],
     ['Decoded by', r.decoder ?? '?'],
   ];
 }
 
-const score = r => (r ? (r.frozen ? 1e9 : 0) + (r.stops + r.reconnects) * 1e6 + r.longestWait * 1e4 + r.dropped : -1);
+// Worst first: no picture, then stops and reconnects, then frames dropped in a row (they can be seen), then
+// long waits, and single dropped frames last.
+const score = r => (r ? [r.frozen ? 1 : 0, r.stops + r.reconnects, r.longestRun > 1 ? r.longestRun : 0, r.longestWait, r.dropped] : [-1]);
+const worse = (a, b) => { const x = score(a), y = score(b); const i = x.findIndex((n, k) => n !== y[k]); return i < 0 ? 0 : (y[i] ?? 0) - x[i]; };
 /** Cameras with their readings, worst first; ones never on screen go last. */
 export function worstFirst(cameras, h = health) {
   return cameras.map((camera, i) => ({ camera, number: i + 1, reading: h.read(`${camera.id}s`) }))
-    .sort((a, b) => score(b.reading) - score(a.reading) || a.number - b.number);
+    .sort((a, b) => worse(a.reading, b.reading) || a.number - b.number);
 }
 
 /** Text to paste into a bug report. Cameras and recorders go by number, never by name or address. */
