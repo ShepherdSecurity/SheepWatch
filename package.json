@@ -1,7 +1,7 @@
 {
   "name": "sheepwatch",
   "productName": "SheepWatch",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "SheepWatch: live cameras from different brands on one screen",
   "author": "Shepherd Security",
   "private": true,
@@ -14,7 +14,7 @@
     "dist": "npm run engine && electron-builder --win nsis --x64 --publish never"
   },
   "devDependencies": {
-    "electron": "38.8.6",
+    "electron": "45.8.3",
     "electron-builder": "26.18.0"
   },
   "build": {
