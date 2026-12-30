@@ -7,8 +7,10 @@ import { redact } from './engine.js';
 export const LOG_LIMIT = 5 * 1024 * 1024;
 const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** @param hidden private words (names, hosts, users, passwords) */
-export function scrub(text, hidden = []) {
+/** @param hidden private words (names, hosts, users, passwords)
+ *  @param versions driver versions in this text to leave readable: four numbers look like an IP address.
+ *  Only pass what the graphics card itself reported. A private word is still removed first. */
+export function scrub(text, hidden = [], versions = []) {
   let out = redact(text)
     .replace(/\b((?:rtsp|rtsps|rtspx):\/\/)[^\s"']+/gi, '$1[address]')
     .replace(/(authorization:\s*).*/gi, '$1[removed]');
@@ -16,19 +18,24 @@ export function scrub(text, hidden = []) {
   for (const word of [...new Set(hidden.map(String))].filter(w => w.length > 2).sort((a, b) => b.length - a.length)) {
     out = out.replace(new RegExp(escape(word), 'gi'), '[removed]');
   }
+  const kept = [];
+  for (const v of new Set(versions)) {
+    out = out.replace(new RegExp(`(?<![\\d.])${escape(v)}(?!\\d|\\.\\d)`, 'g'), () => `\u0000${kept.push(v) - 1}\u0000`);
+  }
   return out
     .replace(/\b(?!127\.0\.0\.1\b)(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?/g, '[address]')
     .replace(/\[[0-9a-f]*:[0-9a-f:.]+(?:%\w+)?\](?::\d+)?/gi, '[address]')
-    .replace(/(?<![\w:])(?:[0-9a-f]{1,4}:){2,7}:?(?:[0-9a-f]{1,4})?(?=[\s,"']|$)(?<!\d\d:\d\d:\d\d)/gi, '[address]');
+    .replace(/(?<![\w:])(?:[0-9a-f]{1,4}:){2,7}:?(?:[0-9a-f]{1,4})?(?=[\s,"']|$)(?<!\d\d:\d\d:\d\d)/gi, '[address]')
+    .replace(/\u0000(\d+)\u0000/g, (_m, i) => kept[i]);
 }
 
 /** @returns a function that writes one message. It never throws: a full disk must not stop the cameras. */
 export function createLog({ file, limit = LOG_LIMIT, hidden = () => [], now = () => new Date(), echo = line => console.log(line) }) {
-  return message => {
+  return (message, versions) => {
     try {
       let words = [];
       try { words = hidden(); } catch { /* settings unreadable */ }
-      const line = `${now().toISOString()} ${scrub(String(message).trimEnd(), words)}`;
+      const line = `${now().toISOString()} ${scrub(String(message).trimEnd(), words, versions)}`;
       echo(line);
       mkdirSync(dirname(file), { recursive: true });
       let size = 0;

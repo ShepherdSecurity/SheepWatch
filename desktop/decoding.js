@@ -9,11 +9,18 @@ export const NO_PROCESSOR = 'These cameras use H.265, which needs the graphics c
 /** What the app really runs with: a saved Processor only is not used while any camera is H.265. */
 export const decodingFor = config => (decodingOf(config) === 'processor' && usesH265(config) ? 'auto' : decodingOf(config));
 
+const activeGpu = info => info?.gpuDevice?.find(g => g.active) ?? info?.gpuDevice?.[0];
+
+/** The driver version(s) on the graphics line, so the log doesn't hide them as addresses. */
+export function driverVersions(info) {
+  const inName = String(info?.auxAttributes?.glRenderer ?? '').match(/(?<=D3D\d+-)\d+(?:\.\d+){3}/g) ?? [];
+  return [activeGpu(info)?.driverVersion, info?.auxAttributes?.driverVersion, ...inName].filter(v => /^\d+(\.\d+)+$/.test(v));
+}
+
 /** One line for the log: the graphics card and driver, the decoding setting, and the switches used.
  *  A switch's value is left out when it looks like a folder, which could hold a person's name. */
 export function graphicsLine({ info, saved, running, argv = [] }) {
-  const gpus = info?.gpuDevice ?? [];
-  const gpu = gpus.find(g => g.active) ?? gpus[0];
+  const gpu = activeGpu(info);
   const hex = n => (Number.isInteger(n) ? n.toString(16).padStart(4, '0') : '?');
   const card = info?.auxAttributes?.glRenderer || (gpu ? `vendor ${hex(gpu.vendorId)} device ${hex(gpu.deviceId)}` : 'unknown');
   const driver = gpu?.driverVersion || info?.auxAttributes?.driverVersion || 'unknown';
