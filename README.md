@@ -6,11 +6,15 @@ It only shows cameras. Your recorder keeps doing the recording.
 
 ## Install
 
-1. Get `SheepWatch-Setup-….exe` (GitHub → Actions → Build Windows installer → latest run → Artifacts).
+1. Get `SheepWatch-Setup-….exe` from the [latest release](https://github.com/ShepherdSecurity/SheepWatch/releases/latest).
 2. Run it. It isn't code signed yet, so Windows may warn you: choose **More info**, then **Run anyway**.
 3. Open **SheepWatch**, or **SheepWatch Kiosk** from the Start menu for full screen with no menus.
 
 To leave kiosk mode, press Alt+F4.
+
+## Updates
+
+SheepWatch checks for a newer version when it starts and every 6 hours. A small dot on **Setup** means one is waiting. **Setup** shows what changed, with **Update now** and **Later**. The cameras keep running while it downloads, and it asks before it restarts. Your recorders, views and PIN are kept. It never updates by itself, and kiosk screens and screens with a PIN show no notice; it waits in Setup.
 
 ## Connect your recorder
 

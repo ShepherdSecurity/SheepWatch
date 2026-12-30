@@ -1,22 +1,50 @@
-# Builds the Windows installer and keeps it on the run (Actions tab → run → Artifacts).
-name: Build Windows installer
+# Builds the Windows installer for every change to the app on main, gives it the next version number and publishes it as a
+# GitHub Release, which is where installed copies look for updates.
+name: Build and release Windows installer
 on:
   workflow_dispatch:
   push:
     branches: [main]
+    paths: ['desktop/**', 'web/**', 'build/**', 'third-party/**', 'scripts/**', 'package.json', 'package-lock.json']
+concurrency:
+  group: release
+  cancel-in-progress: false
+permissions:
+  contents: write
 jobs:
   installer:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm ci
       - run: npm test
+      - name: Pick the version number
+        id: version
+        shell: bash
+        run: |
+          V=$(node scripts/release.mjs)
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if [ -n "$V" ]; then npm version "$V" --no-git-tag-version --allow-same-version; fi
       - run: npm run dist
+        if: steps.version.outputs.version != ''
       - uses: actions/upload-artifact@v4
+        if: steps.version.outputs.version != ''
         with:
           name: SheepWatch-Setup
           path: dist/SheepWatch-Setup-*.exe
           if-no-files-found: error
+      # gh uploads every file before the release goes public, so an app never sees half of one.
+      - name: Publish the release
+        if: steps.version.outputs.version != '' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          gh release create "v$V" "dist/SheepWatch-Setup-$V.exe" "dist/SheepWatch-Setup-$V.exe.blockmap" dist/latest.yml \
+            --title "SheepWatch $V" --notes-file build/release-notes.md --target "$GITHUB_SHA" --latest

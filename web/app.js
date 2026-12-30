@@ -8,6 +8,10 @@ import { decoders, health } from './health.js';
 const $ = id => document.getElementById(id);
 const host = window.sheepwatch; // Windows app; missing in a plain browser
 let leave = null;
+let viewId = null; // the view on screen, so an update can come back to it
+
+/** The small dot on the Setup button. */
+const dot = state => document.body.classList.toggle('has-update', !!state.updateDot);
 
 // The bar (and in kiosk mode the pointer) hides after 4 s without the mouse.
 let kiosk = false;
@@ -26,12 +30,14 @@ async function start() {
   await host?.lock(); // leaving setup locks it again
   const state = host ? await host.state() : { kiosk: false, engine: { installed: true }, cameras: [] };
   kiosk = state.kiosk;
+  viewId = state.viewId ?? null;
+  dot(state);
   leave?.();
   leave = null;
   if (state.cameras.length && state.engine.installed) {
     only('wall');
     const refused = new Set(state.recorders.filter(r => r.needsPassword).map(r => r.id));
-    leave = showWall($('wall'), { cameras: state.cameras, views: state.views, viewId: state.viewId, perPage: state.perPage, seconds: state.seconds, url: streamUrl, kiosk, onSetup: setup, onPrefs: p => host.prefs(p), arranger: arranger(), refused, onRefused: camera => host.refused(camera.id) });
+    leave = showWall($('wall'), { cameras: state.cameras, views: state.views, viewId: state.viewId, perPage: state.perPage, seconds: state.seconds, url: streamUrl, kiosk, onSetup: setup, onPrefs: p => { viewId = p.viewId; host.prefs(p); }, arranger: arranger(), refused, onRefused: camera => host.refused(camera.id) });
     return;
   }
   only('empty');
@@ -70,7 +76,7 @@ function setup() {
   leave?.();
   leave = null;
   only('setup');
-  showSetup($('setup'), host, { done: start });
+  showSetup($('setup'), host, { done: start, viewId: () => viewId });
 }
 
 function trySample() {
@@ -107,6 +113,11 @@ health.onTrouble = async () => {
 
 // Closing the kiosk asks for the PIN.
 window.sheepwatchEvents?.onAskPin(() => askPin('PIN to close SheepWatch', 'Close SheepWatch', value => host.quit(value)));
+
+window.sheepwatchEvents?.onUpdate?.(async () => {
+  dot(await host.state());
+  document.dispatchEvent(new Event('sw-update'));
+});
 
 $('connect').addEventListener('click', setup);
 $('sample').addEventListener('click', trySample);

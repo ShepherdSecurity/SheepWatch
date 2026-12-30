@@ -12,6 +12,8 @@ import { BRANDS } from './brands.js';
 import { PinGate } from './pin.js';
 import { applyDecoding, decodingOf, Decoders } from './decoding.js';
 import { isKiosk, windowOptions, secondStart } from './kiosk.js';
+import { createUpdates, CHECK_EVERY } from './updates.js';
+import { saveResume, takeResume, dropResume } from './resume.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const WEB = join(here, '..', 'web');
@@ -22,7 +24,11 @@ if (!app.requestSingleInstanceLock()) app.exit(0);
 else start();
 
 function start() {
-  let kiosk = isKiosk(process.argv);
+  // Set when an update restarted the app: it comes back in the same mode and view.
+  const resumeFile = join(app.getPath('userData'), 'resume.json');
+  const resumed = takeResume(resumeFile);
+  let resumeView = resumed;
+  let kiosk = isKiosk(process.argv) || !!resumed?.kiosk;
   let win = null;
   let awake = null;
   const configFile = join(app.getPath('userData'), 'config.json');
@@ -98,7 +104,19 @@ function start() {
   process.on('exit', () => { engine.stop(); stopReplay(); });
   process.on('uncaughtException', e => { log(e.message); engine.stop(); stopReplay(); app.exit(1); });
 
+  /** null when run from source, or if the updater can't load: the cameras work without it. */
+  async function loadUpdater() {
+    if (!app.isPackaged) return null;
+    try { return (await import('electron-updater')).default.autoUpdater; } catch (e) { log(e.message); return null; }
+  }
+
   app.whenReady().then(async () => {
+    const updates = createUpdates({
+      updater: await loadUpdater(),
+      current: app.getVersion(),
+      log,
+      changed: () => { if (win && !win.isDestroyed()) win.webContents.send('sw:update'); },
+    });
     Menu.setApplicationMenu(null);
     log(`SheepWatch ${app.getVersion()} started`);
     protocol.handle(SCHEME, request => {
@@ -123,6 +141,9 @@ function start() {
       engine: { ready: !!engine.child, url: engine.info?.url ?? null, installed: engine.available },
       brands: BRANDS.map(({ id, name }) => ({ id, name })),
       ...recorders.view(),
+      ...(resumeView && { viewId: resumeView.viewId }),
+      // Nothing about updates on a kiosk or locked screen: the notice waits in Setup, behind the PIN.
+      updateDot: !kiosk && !pin() && !!updates.view().newer,
       locked: locked(),
       autostart: autostart(),
       decodingNow,
@@ -148,7 +169,7 @@ function start() {
     handle('sw:replayStop', stopReplay, { setup: false });
     handle('sw:saveView', form => recorders.saveView(form));
     handle('sw:removeView', id => recorders.removeView(id));
-    handle('sw:startOn', id => recorders.startOn(id));
+    handle('sw:startOn', id => { resumeView = null; recorders.startOn(id); });
     handle('sw:setPin', value => { recorders.setPin(value); unlocked = true; });
     handle('sw:setDecoding', value => {
       if (!recorders.setDecoding(value)) return;
@@ -173,7 +194,23 @@ function start() {
       try { data = JSON.parse(readFileSync(r.filePaths[0], 'utf8')); } catch { throw new Error("That isn't a SheepWatch backup file."); }
       return recorders.importData(data);
     });
-    handle('sw:prefs', prefs => { if (!locked()) recorders.prefs(prefs); }, { setup: false }); // locked changes aren't saved
+    handle('sw:prefs', prefs => { resumeView = null; if (!locked()) recorders.prefs(prefs); }, { setup: false }); // locked changes aren't saved
+    handle('sw:updateState', () => updates.view());
+    handle('sw:updateCheck', () => updates.check());
+    handle('sw:updateDownload', () => updates.download());
+    handle('sw:updateInstall', viewId => updates.install({
+      before: () => {
+        saveResume(resumeFile, { kiosk, viewId });
+        quitting = true;
+        stopReplay();
+        engine.stop(); // the installer can't replace a running engine
+      },
+      failed: () => {
+        quitting = false;
+        dropResume(resumeFile);
+        engine.start(recorders.streams()).catch(e => log(e.message));
+      },
+    }));
     handle('sw:check', form => recorders.check(form));
     handle('sw:add', (checkId, picked) => recorders.add(checkId, picked));
     handle('sw:addByAddress', form => recorders.addByAddress(form));
@@ -185,5 +222,7 @@ function start() {
     await recorders.preflight().catch(e => log(e.message));
     if (engine.available) await engine.start(recorders.streams()).catch(e => log(e.message));
     open();
+    updates.check();
+    setInterval(() => updates.check(), CHECK_EVERY);
   });
 }
