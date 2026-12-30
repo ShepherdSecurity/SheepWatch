@@ -80,3 +80,9 @@ test('the build reads the engine out of its zip', () => {
   const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt32LE(30 + name.length + data.length, 16);
   assert.deepEqual(unzipOne(Buffer.concat([local, name, data, central, name, end])), body);
 });
+
+test('Electron stays on a supported major version', () => {
+  const { devDependencies } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.match(devDependencies.electron, /^\d+\.\d+\.\d+$/, 'pin an exact version');
+  assert.ok(Number(devDependencies.electron.split('.')[0]) >= 43, 'Electron 43 is the oldest we ship: older ones get no security fixes');
+});

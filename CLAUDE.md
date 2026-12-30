@@ -15,6 +15,7 @@ SheepWatch is a live camera viewer for Windows: many cameras from different bran
 - Stop at the first refused recorder login; repeated tries can lock the account.
 - Only `rtsp`, `rtsps` and `rtspx` camera addresses. The video engine can also run programs from an address: keep those modules off.
 - Everything listens on 127.0.0.1 only.
+- Stay on one of Electron's three newest major versions (`test/app.test.js` holds the floor; raise it with each update). Electron 46 removes the synchronous `safeStorage` calls in `desktop/secrets.js`: move to the async ones in the same change.
 
 ## Layout
 - `web/`: the screen, plain web code with no Electron calls of its own (`window.sheepwatch` is the only bridge, and the page must work without it). `grid-math.js` places the cameras, `wall-logic.js` holds the live screen's rules (pages, freeze), `wall.js` and `tile.js` draw it, `setup.js` and `setup-more.js` are Setup; `player/video-rtc.js` is go2rtc's player, unchanged.
