@@ -26,6 +26,10 @@ function start() {
   const configFile = join(app.getPath('userData'), 'config.json');
   const exe = app.isPackaged ? join(process.resourcesPath, 'go2rtc', 'go2rtc.exe') : join(here, '..', 'vendor', 'go2rtc', 'go2rtc.exe');
   const engine = new Engine({ exe, dir: join(app.getPath('userData'), 'engine'), log: line => console.log(String(line).trimEnd()) });
+  // Replay has its own copy of the engine: adding a stream to the live one would restart every picture.
+  const replayer = new Engine({ exe, dir: join(app.getPath('userData'), 'replay'), log: line => console.log(String(line).trimEnd()) });
+  let replayTimer = null;
+  const stopReplay = () => { clearTimeout(replayTimer); replayer.stop(); };
 
   const recorders = new Recorders({ file: configFile, safeStorage, changed: async () => { if (engine.available) await engine.start(recorders.streams()); } });
 
@@ -76,9 +80,9 @@ function start() {
 
   app.on('second-instance', (_e, argv) => secondStart(win, argv, setKiosk));
   app.on('window-all-closed', () => app.quit());
-  app.on('will-quit', () => engine.stop());
-  process.on('exit', () => engine.stop());
-  process.on('uncaughtException', e => { console.error(e.message); engine.stop(); app.exit(1); });
+  app.on('will-quit', () => { engine.stop(); stopReplay(); });
+  process.on('exit', () => { engine.stop(); stopReplay(); });
+  process.on('uncaughtException', e => { console.error(e.message); engine.stop(); stopReplay(); app.exit(1); });
 
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
@@ -90,9 +94,9 @@ function start() {
     session.defaultSession.setPermissionRequestHandler((_w, permission, done) => done(permission === 'fullscreen'));
     // The engine wants a login and its own origin. They are added here, so the page never holds the password.
     session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['ws://127.0.0.1/*', 'http://127.0.0.1/*'] }, (details, done) => {
-      const info = engine.info;
       const headers = details.requestHeaders;
-      if (info && new URL(details.url).port === String(info.port)) {
+      const info = [engine.info, replayer.info].find(i => i && new URL(details.url).port === String(i.port));
+      if (info) {
         headers.Authorization = 'Basic ' + Buffer.from(`${info.username}:${info.password}`).toString('base64');
         headers.Origin = `http://127.0.0.1:${info.port}`;
       }
@@ -115,6 +119,17 @@ function start() {
     handle('sw:setLarger', (id, on) => recorders.setLarger(id, on));
     handle('sw:moveCamera', (id, to) => recorders.moveCamera(id, to));
     handle('sw:arrange', (viewId, layout) => recorders.arrange(viewId, layout));
+    handle('sw:replayCheck', async (cameraId, secondsBack) => {
+      stopReplay();
+      const { url, ...found } = await recorders.replay(cameraId, secondsBack);
+      if (!found.ok) return found;
+      if (!replayer.available) throw new Error('The video engine is missing. Install SheepWatch again.');
+      const info = await replayer.start([{ name: 'replay', url }]);
+      // Stops by itself if the page never says it's finished.
+      replayTimer = setTimeout(stopReplay, (found.end - found.begin + 60) * 1000);
+      return { ...found, ws: `${info.url}?src=replay` };
+    });
+    handle('sw:replayStop', stopReplay, { setup: false });
     handle('sw:saveView', form => recorders.saveView(form));
     handle('sw:removeView', id => recorders.removeView(id));
     handle('sw:startOn', id => recorders.startOn(id));
@@ -142,6 +157,7 @@ function start() {
     handle('sw:removeRecorder', id => recorders.removeRecorder(id));
     handle('sw:removeCamera', id => recorders.removeCamera(id));
     engine.killLeftover();
+    replayer.killLeftover();
     await recorders.preflight().catch(e => console.error(e.message));
     if (engine.available) await engine.start(recorders.streams()).catch(e => console.error(e.message));
     open();

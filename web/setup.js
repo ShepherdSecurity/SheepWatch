@@ -1,6 +1,7 @@
 // The setup screen: connect a recorder, add by address, change or remove.
 import { el, field } from './dom.js';
 import { more } from './setup-more.js';
+import { showReplayCheck } from './replay-check.js';
 
 export function showSetup(root, host, { done }) {
   const note = el('p', { class: 'note', role: 'status' });
@@ -99,6 +100,7 @@ export function showSetup(root, host, { done }) {
     }) }, isRecorder ? 'Remove recorder' : 'Remove');
     return el('details', { class: 'card', open: !!r.needsPassword }, el('summary', {}, `${r.name} (${cameras.length})${r.needsPassword ? ' – type the password again' : ''}`),
       name.row, isRecorder && address.row, isRecorder && port.row, user.row, password.row, save, remove,
+      r.canReplay && replayRow(cameras),
       ...cameras.map(c => {
         const off = el('button', { type: 'button', class: 'quiet', onclick: () => act(off, async () => {
           if (!confirm(`Remove ${c.name}?`)) return;
@@ -107,6 +109,18 @@ export function showSetup(root, host, { done }) {
         }) }, 'Remove camera');
         return el('div', { class: 'row' }, el('span', {}, c.name), off);
       }));
+  }
+
+  /** A short test of the recorder's recording, before there's a replay screen. */
+  function replayRow(cameras) {
+    const camera = el('select', { 'aria-label': 'Camera to check replay on' }, ...cameras.map(c => el('option', { value: c.id }, c.name)));
+    const back = el('select', { 'aria-label': 'How far back' }, ...[[30, '30 seconds back'], [60, '1 minute back'], [300, '5 minutes back']].map(([v, t]) => el('option', { value: String(v), selected: v === 60 }, t)));
+    const go = el('button', { type: 'button', onclick: () => act(go, async () => {
+      say('Asking the recorder…');
+      await showReplayCheck(host, cameras.find(c => c.id === camera.value), Number(back.value));
+      say('');
+    }) }, 'Check replay');
+    return el('div', { class: 'row' }, camera, back, go);
   }
 
   draw().catch(e => root.replaceChildren(el('p', {}, e.message)));

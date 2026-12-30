@@ -24,6 +24,10 @@ Anything else (UniFi Protect, Hanwha, Digital Watchdog, single cameras) goes und
 
 **Arrange** on the bottom bar: drag a camera onto another and they trade places. Drag it onto ◀ or ▶ to send it to another page. **Larger** (on the picture, or right-click) gives that spot double size. Keyboard: arrows pick a camera, Enter grabs and drops it. **Done** saves, **Cancel** puts it back. Each view remembers its own arrangement.
 
+## Replay (being built)
+
+First step, to prove it works with your recorder: **Setup** → open the recorder → pick a camera → **Check replay**. It plays a short stretch of the recording and gives a result you can copy. Alibi Vigilant / Uniview only for now.
+
 ## Setup
 
 - **Names, order and size:** drag cameras into order; tick **Larger** to give one a double-size spot. This is the **All cameras** order; a view you've arranged keeps its own.
