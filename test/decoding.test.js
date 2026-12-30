@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { applyDecoding, decodingOf, decodingFor, graphicsLine, Decoders } from '../desktop/decoding.js';
+import { applyDecoding, decodingOf, decodingFor, graphicsLine, driverVersions, Decoders } from '../desktop/decoding.js';
 import { saveConfig } from '../desktop/config-store.js';
-import { createLog } from '../desktop/log.js';
+import { createLog, scrub } from '../desktop/log.js';
 import { createUpdates } from '../desktop/updates.js';
 import { headline } from '../web/update-text.js';
 import { Recorders } from '../desktop/recorders.js';
@@ -108,6 +108,25 @@ test('the log says what the graphics are and why decoding failed, with no names,
   assert.match(written[0], /cam #3 \(H265\): PIPELINE_ERROR_DECODE/);
   assert.doesNotMatch(written[0], /hunter22|10\.0\.0\.9|admin/);
   assert.match(report({ cameras: [], graphicsLog: [line] }), /driver: 31\.0\.101/);
+});
+
+test('the driver version stays readable, and addresses, names and passwords stay hidden', () => {
+  const info = {
+    gpuDevice: [{ vendorId: 0x10de, deviceId: 0x2482, driverVersion: '32.0.15.1234', active: true }],
+    auxAttributes: { glRenderer: 'ANGLE (NVIDIA, GeForce (0x00002482) Direct3D11 vs_5_0 ps_5_0, D3D11-32.0.15.1234)' },
+  };
+  const written = [];
+  const log = createLog({ file: join(mkdtempSync(join(tmpdir(), 'sw-')), 'a.log'), hidden: () => ['Front door', 'hunter22', '192.0.2.9'], echo: l => written.push(l) });
+  const line = graphicsLine({ info, saved: 'auto', running: 'auto' });
+  log(line, driverVersions(info));
+  assert.match(written[0], /D3D11-32\.0\.15\.1234\); driver: 32\.0\.15\.1234;/);
+  log(`${line} Front door hunter22 192.0.2.9 10.1.2.3:554 132.0.15.1234 32.0.15.12345`, driverVersions(info));
+  assert.doesNotMatch(written[1], /Front door|hunter22|192\.0\.2\.9|10\.1\.2\.3|132\.0|12345/);
+  assert.match(written[1], /driver: 32\.0\.15\.1234;/);
+  log('dial 32.0.15.1234:554 failed'); // not the graphics line: it's an address
+  assert.doesNotMatch(written[2], /32\.0\.15/);
+  assert.equal(scrub('driver 10.0.0.9', ['10.0.0.9'], ['10.0.0.9']), 'driver [removed]'); // a recorder's address wins
+  assert.deepEqual(driverVersions(null), []);
 });
 
 test('a copy built by hand says it cannot update itself', () => {

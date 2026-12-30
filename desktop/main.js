@@ -10,7 +10,7 @@ import { loadConfig } from './config-store.js';
 import { Recorders } from './recorders.js';
 import { BRANDS } from './brands.js';
 import { PinGate } from './pin.js';
-import { applyDecoding, decodingOf, decodingFor, graphicsLine, Decoders } from './decoding.js';
+import { applyDecoding, decodingOf, decodingFor, graphicsLine, driverVersions, Decoders } from './decoding.js';
 import { isKiosk, windowOptions, secondStart } from './kiosk.js';
 import { createUpdates, CHECK_EVERY } from './updates.js';
 import { saveResume, takeResume, dropResume } from './resume.js';
@@ -41,11 +41,11 @@ function start() {
   const log = createLog({ file: join(app.getPath('userData'), 'sheepwatch.log'), hidden: () => recorders?.privateWords() ?? [] });
   // Graphics card and decode error lines, also for Camera health's Copy report.
   const graphicsLog = [];
-  function note(line) {
-    log(line);
+  function note(line, versions) {
+    log(line, versions);
     let words = [];
     try { words = recorders?.privateWords() ?? []; } catch { /* settings unreadable */ }
-    graphicsLog.push(`${new Date().toISOString()} ${scrub(line, words)}`);
+    graphicsLog.push(`${new Date().toISOString()} ${scrub(line, words, versions)}`);
     if (graphicsLog.length > 50) graphicsLog.splice(1, 1); // the first line says how it started
   }
   app.on('child-process-gone', (_e, d) => note(`${d.type === 'GPU' ? 'graphics process' : `${d.type} process`} gone: ${d.reason}, exit code ${d.exitCode}`));
@@ -134,7 +134,7 @@ function start() {
     });
     Menu.setApplicationMenu(null);
     log(`SheepWatch ${app.getVersion()} started`);
-    app.getGPUInfo('complete').catch(() => null).then(info => note(graphicsLine({ info, saved: decodingOf(atStart), running: decodingNow, argv: process.argv.slice(1) })));
+    app.getGPUInfo('complete').catch(() => null).then(info => note(graphicsLine({ info, saved: decodingOf(atStart), running: decodingNow, argv: process.argv.slice(1) }), driverVersions(info)));
     protocol.handle(SCHEME, request => {
       const file = normalize(join(WEB, decodeURIComponent(new URL(request.url).pathname)));
       if (!file.startsWith(WEB + sep)) return new Response('Not found', { status: 404 });
