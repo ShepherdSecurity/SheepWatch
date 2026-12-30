@@ -30,7 +30,7 @@ async function start() {
   if (state.cameras.length && state.engine.installed) {
     only('wall');
     const refused = new Set(state.recorders.filter(r => r.needsPassword).map(r => r.id));
-    leave = showWall($('wall'), { cameras: state.cameras, views: state.views, viewId: state.viewId, perPage: state.perPage, seconds: state.seconds, url: streamUrl, kiosk, onSetup: setup, onPrefs: p => host.prefs(p), refused, onRefused: camera => host.refused(camera.id) });
+    leave = showWall($('wall'), { cameras: state.cameras, views: state.views, viewId: state.viewId, perPage: state.perPage, seconds: state.seconds, url: streamUrl, kiosk, onSetup: setup, onPrefs: p => host.prefs(p), arranger: arranger(), refused, onRefused: camera => host.refused(camera.id) });
     return;
   }
   only('empty');
@@ -39,6 +39,30 @@ async function start() {
     : kiosk ? 'Open SheepWatch (not the Kiosk shortcut) to set up cameras.' : '';
   $('note').textContent = note;
   $('note').hidden = !note;
+}
+
+// Arranging asks for the PIN, and locks again when it's finished.
+function arranger() {
+  return {
+    unlock: async () => !(await host.state()).pinSet || askPin('PIN to arrange cameras', 'Unlock', value => host.unlock(value)),
+    save: (viewId, layout) => host.arrange(viewId, layout),
+    lock: () => host.lock(),
+  };
+}
+
+/** Resolves true when the PIN was accepted, false when the box was closed. */
+function askPin(title, action, submit) {
+  if (document.querySelector('dialog')) return Promise.resolve(false);
+  return new Promise(done => {
+    let ok = false;
+    const pin = field(title, { type: 'password', inputMode: 'numeric', autocomplete: 'off' });
+    const note = el('p', { class: 'note' });
+    const box = el('dialog', { onclose: () => { box.remove(); done(ok); } }, el('form', {
+      onsubmit: e => { e.preventDefault(); submit(pin.input.value).then(() => { ok = true; box.close(); }, err => { note.textContent = err.message; }); },
+    }, pin.row, note, el('button', { type: 'submit' }, action), el('button', { type: 'button', class: 'quiet', onclick: () => box.close() }, 'Cancel')));
+    document.body.append(box);
+    box.showModal();
+  });
 }
 
 function setup() {
@@ -50,20 +74,13 @@ function setup() {
 
 function trySample() {
   only('wall');
-  leave = showWall($('wall'), { cameras: sampleCameras(), sample: true, onSetup: start });
+  // Sample cameras can be arranged too; nothing is saved.
+  const arranger = { unlock: async () => true, save: async () => {}, lock() {} };
+  leave = showWall($('wall'), { cameras: sampleCameras(), sample: true, arranger, onSetup: start });
 }
 
 // Closing the kiosk asks for the PIN.
-window.sheepwatchEvents?.onAskPin(() => {
-  if (document.querySelector('dialog')) return;
-  const pin = field('PIN to close SheepWatch', { type: 'password', inputMode: 'numeric', autocomplete: 'off' });
-  const note = el('p', { class: 'note' });
-  const box = el('dialog', { onclose: () => box.remove() }, el('form', {
-    onsubmit: e => { e.preventDefault(); host.quit(pin.input.value).catch(err => { note.textContent = err.message; }); },
-  }, pin.row, note, el('button', { type: 'submit' }, 'Close SheepWatch'), el('button', { type: 'button', class: 'quiet', onclick: () => box.close() }, 'Cancel')));
-  document.body.append(box);
-  box.showModal();
-});
+window.sheepwatchEvents?.onAskPin(() => askPin('PIN to close SheepWatch', 'Close SheepWatch', value => host.quit(value)));
 
 $('connect').addEventListener('click', setup);
 $('sample').addEventListener('click', trySample);

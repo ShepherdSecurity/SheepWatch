@@ -1,24 +1,28 @@
 // The live screen: any number of cameras, no empty boxes, pages, and one camera big on a click.
 import { computeLayout, makePages } from './grid-math.js';
 import { el } from './dom.js';
+import { applyArrangement, layoutOf, viewList } from './arrange.js';
+import { arrangeMode } from './arrange-mode.js';
 import { makeTile } from './tile.js';
-import { Rotation, SPEEDS, step, wrap, viewCameras } from './wall-logic.js';
+import { Rotation, SPEEDS, step, wrap } from './wall-logic.js';
 
-export function showWall(root, { cameras: all, views = [], viewId = null, perPage: allPerPage = 0, seconds: allSeconds = 15, url, kiosk = false, onSetup, onPrefs = () => {}, refused = new Set(), onRefused, sample = false }) {
+export function showWall(root, { cameras: all, views = [], viewId = null, perPage: allPerPage = 0, seconds: allSeconds = 15, url, kiosk = false, onSetup, onPrefs = () => {}, refused = new Set(), onRefused, arranger, sample = false }) {
   const saved = { perPage: allPerPage, seconds: allSeconds }; // "All cameras"
   let view = views.find(v => v.id === viewId) ?? null;
-  let cameras = viewCameras(all, view);
+  let cameras = viewList(all, view);
   let { perPage, seconds } = view ?? saved;
   const stage = el('div', { class: 'stage' });
   const bar = el('div', { class: 'bar' });
   const big = el('div', { class: 'big', hidden: true });
   root.replaceChildren(stage, bar, big, sample ? el('div', { class: 'sample-mark' }, 'Sample') : null);
-  let pages = [], current = null, next = null, opened = null;
+  let pages = [], current = null, next = null, opened = null, arranging = null, gone = false;
+
+  const tile = (c, i) => makeTile(c, { url: q => url(c, q), delay: i * 60, refused, onRefused });
 
   function layer(index) {
     const list = pages[index] ?? [];
     const node = el('div', { class: 'layer' });
-    const tiles = list.map((c, i) => makeTile(c, { url: q => url(c, q), delay: i * 60, refused, onRefused }));
+    const tiles = list.map((c, i) => tile(c, i));
     node.append(...tiles.map(t => t.node));
     stage.append(node);
     const out = { index, node, tiles, stop() { tiles.forEach(t => t.stop()); node.remove(); } };
@@ -31,6 +35,7 @@ export function showWall(root, { cameras: all, views = [], viewId = null, perPag
     const { tiles } = computeLayout(l.tiles.length, w / h, l.tiles.filter(t => t.camera.big).length);
     tiles.forEach((t, i) => {
       const node = l.tiles[i].node;
+      l.tiles[i].rect = t;
       Object.assign(node.style, { left: `${t.x * 100}%`, top: `${t.y * 100}%`, width: `${t.w * 100}%`, height: `${t.h * 100}%` });
       // The name goes in the spare strip under the picture when there is one, else on it.
       node.classList.toggle('below', t.h * h - (t.w * w * 9) / 16 >= Math.max(20, h * 0.028));
@@ -67,7 +72,7 @@ export function showWall(root, { cameras: all, views = [], viewId = null, perPag
 
   function choose(next) {
     view = next;
-    cameras = viewCameras(all, view);
+    cameras = viewList(all, view);
     ({ perPage, seconds } = view ?? saved);
     keep();
     reset();
@@ -81,7 +86,76 @@ export function showWall(root, { cameras: all, views = [], viewId = null, perPag
     reset();
   }
 
+  /** Shows a page of a new arrangement. Cameras already on screen are only moved, never reconnected. */
+  function rearrange(list, index) {
+    cameras = list;
+    pages = makePages(cameras, perPage);
+    const have = new Map(current.tiles.map(t => [t.camera.id, t]));
+    current.index = index;
+    current.tiles = pages[index].map((c, i) => {
+      let t = have.get(c.id);
+      have.delete(c.id);
+      if (!t) { t = tile(c, i); current.node.append(t.node); }
+      t.camera = c;
+      return t;
+    });
+    have.forEach(t => t.stop());
+    rotation.set({ pages: pages.length, index });
+    place(current);
+  }
+
+  async function arrange() {
+    if (!(await arranger.unlock()) || gone || arranging) return;
+    close();
+    next?.stop(); next = null;
+    const wasPlaying = rotation.playing;
+    rotation.set({ playing: false });
+    const before = cameras;
+    arranging = arrangeMode({ stage, bar, tiles: () => current.tiles, render: rearrange, redraw: drawBar, list: cameras, perPage: () => perPage, page: rotation.index, pages: () => pages.length });
+    arranging.wasPlaying = wasPlaying;
+    arranging.before = before;
+    arranging.paint();
+    drawBar();
+  }
+
+  function finish() {
+    const { wasPlaying } = arranging;
+    arranging.stop();
+    arranging = null;
+    rotation.set({ playing: wasPlaying });
+    arranger.lock();
+    drawBar();
+  }
+
+  async function done() {
+    const layout = layoutOf(cameras);
+    if (JSON.stringify(layout) !== JSON.stringify(layoutOf(arranging.before))) {
+      try { await arranger.save(view?.id ?? null, layout); } catch (e) { arranging.error = e.message; drawBar(); return; }
+      applyArrangement({ cameras: all, views }, view?.id ?? null, layout);
+    }
+    finish();
+  }
+
+  function cancel() {
+    rearrange(arranging.before, Math.min(rotation.index, makePages(arranging.before, perPage).length - 1));
+    finish();
+  }
+
+  function drawArrangeBar() {
+    const arrow = (label, by, title) => {
+      const b = button(label, () => arranging.turn(by), title);
+      b.dataset.page = by;
+      return b;
+    };
+    bar.replaceChildren(...[
+      el('span', {}, arranging.error ?? 'Drag a camera onto another to trade places'),
+      ...(pages.length > 1 ? [arrow('◀', -1, 'Page back'), el('span', {}, `Page ${rotation.index + 1} of ${pages.length}`), arrow('▶', 1, 'Page forward')] : []),
+      button('Done', done), button('Cancel', cancel),
+    ]);
+  }
+
   function drawBar() {
+    if (arranging) return drawArrangeBar();
     const speed = el('select', { 'aria-label': 'Seconds per page', onchange: e => { seconds = Number(e.target.value); rotation.set({ seconds }); keep(); } },
       ...SPEEDS.map(s => el('option', { value: String(s), selected: s === seconds }, `every ${s} s`)));
     const paging = pages.length > 1 && [
@@ -102,6 +176,7 @@ export function showWall(root, { cameras: all, views = [], viewId = null, perPag
       button('+', () => change(1), 'Show more'), button('Show all', () => change(null)),
       ...(paging || []),
       button('Full screen', () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())),
+      !kiosk && arranger && button('Arrange', arrange),
       !kiosk && onSetup && button('Setup', onSetup),
     ].filter(Boolean));
   }
@@ -123,12 +198,17 @@ export function showWall(root, { cameras: all, views = [], viewId = null, perPag
   }
 
   stage.addEventListener('click', e => {
+    if (arranging) return;
     const node = e.target.closest('.tile');
     const tile = node && current.tiles.find(t => t.node === node);
-    if (tile) open(cameras.indexOf(tile.camera));
+    if (tile) open(cameras.findIndex(c => c.id === tile.camera.id));
   });
   big.addEventListener('click', close);
   const keys = e => {
+    if (arranging) {
+      if (!arranging.key(e) && e.key === 'Escape') cancel();
+      return;
+    }
     if (!opened) return;
     if (e.key === 'Escape') close();
     if (e.key === 'ArrowRight') open(opened.index + 1);
@@ -140,6 +220,7 @@ export function showWall(root, { cameras: all, views = [], viewId = null, perPag
   reset();
 
   return function leave() {
+    gone = true; arranging?.stop(); arranging = null;
     rotation.stop(); close(); current?.stop(); next?.stop();
     window.removeEventListener('keydown', keys);
     window.removeEventListener('resize', resized);
