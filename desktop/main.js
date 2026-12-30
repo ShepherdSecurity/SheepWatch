@@ -1,16 +1,16 @@
 // SheepWatch for Windows: the web page in web/, in its own window, with the video engine behind it.
 // It only shows cameras. It never records.
 import { app, BrowserWindow, dialog, ipcMain, net, powerSaveBlocker, protocol, safeStorage, session, Menu } from 'electron';
-import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, normalize, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Engine } from './engine.js';
-import { createLog } from './log.js';
+import { createLog, scrub } from './log.js';
 import { loadConfig } from './config-store.js';
 import { Recorders } from './recorders.js';
 import { BRANDS } from './brands.js';
 import { PinGate } from './pin.js';
-import { applyDecoding, decodingOf, Decoders } from './decoding.js';
+import { applyDecoding, decodingOf, decodingFor, graphicsLine, Decoders } from './decoding.js';
 import { isKiosk, windowOptions, secondStart } from './kiosk.js';
 import { createUpdates, CHECK_EVERY } from './updates.js';
 import { saveResume, takeResume, dropResume } from './resume.js';
@@ -33,11 +33,22 @@ function start() {
   let awake = null;
   const configFile = join(app.getPath('userData'), 'config.json');
   const exe = app.isPackaged ? join(process.resourcesPath, 'go2rtc', 'go2rtc.exe') : join(here, '..', 'vendor', 'go2rtc', 'go2rtc.exe');
-  const decodingNow = decodingOf(loadConfig(configFile).config); // changing it needs a restart
+  const atStart = loadConfig(configFile).config;
+  const decodingNow = decodingFor(atStart); // changing it needs a restart
   applyDecoding(decodingNow, app.commandLine);
   const decoders = new Decoders();
   let recorders = null;
   const log = createLog({ file: join(app.getPath('userData'), 'sheepwatch.log'), hidden: () => recorders?.privateWords() ?? [] });
+  // Graphics card and decode error lines, also for Camera health's Copy report.
+  const graphicsLog = [];
+  function note(line) {
+    log(line);
+    let words = [];
+    try { words = recorders?.privateWords() ?? []; } catch { /* settings unreadable */ }
+    graphicsLog.push(`${new Date().toISOString()} ${scrub(line, words)}`);
+    if (graphicsLog.length > 50) graphicsLog.splice(1, 1); // the first line says how it started
+  }
+  app.on('child-process-gone', (_e, d) => note(`${d.type === 'GPU' ? 'graphics process' : `${d.type} process`} gone: ${d.reason}, exit code ${d.exitCode}`));
   const engine = new Engine({ exe, dir: join(app.getPath('userData'), 'engine'), log });
   // Replay has its own copy of the engine: adding a stream to the live one would restart every picture.
   const replayer = new Engine({ exe, dir: join(app.getPath('userData'), 'replay'), log });
@@ -104,9 +115,12 @@ function start() {
   process.on('exit', () => { engine.stop(); stopReplay(); });
   process.on('uncaughtException', e => { log(e.message); engine.stop(); stopReplay(); app.exit(1); });
 
-  /** null when run from source, or if the updater can't load: the cameras work without it. */
+  // A copy built by hand has nowhere to get updates from. That isn't an error.
+  const handBuilt = app.isPackaged && !existsSync(join(process.resourcesPath, 'app-update.yml'));
+
+  /** null when run from source, built by hand, or if the updater can't load: the cameras work without it. */
   async function loadUpdater() {
-    if (!app.isPackaged) return null;
+    if (!app.isPackaged || handBuilt) return null;
     try { return (await import('electron-updater')).default.autoUpdater; } catch (e) { log(e.message); return null; }
   }
 
@@ -114,11 +128,13 @@ function start() {
     const updates = createUpdates({
       updater: await loadUpdater(),
       current: app.getVersion(),
+      handBuilt,
       log,
       changed: () => { if (win && !win.isDestroyed()) win.webContents.send('sw:update'); },
     });
     Menu.setApplicationMenu(null);
     log(`SheepWatch ${app.getVersion()} started`);
+    app.getGPUInfo('complete').catch(() => null).then(info => note(graphicsLine({ info, saved: decodingOf(atStart), running: decodingNow, argv: process.argv.slice(1) })));
     protocol.handle(SCHEME, request => {
       const file = normalize(join(WEB, decodeURIComponent(new URL(request.url).pathname)));
       if (!file.startsWith(WEB + sep)) return new Response('Not found', { status: 404 });
@@ -147,6 +163,7 @@ function start() {
       locked: locked(),
       autostart: autostart(),
       decodingNow,
+      graphicsLog,
     }), { setup: false });
     handle('sw:unlock', value => { gate.check(pin(), value); unlocked = true; }, { setup: false });
     handle('sw:lock', () => { unlocked = false; }, { setup: false });
@@ -177,7 +194,11 @@ function start() {
       // A moment for the answer to reach the page.
       setTimeout(() => { quitting = true; app.relaunch(); app.quit(); }, 200);
     });
-    handle('sw:decodeTrouble', () => log(`video decode errors on 2 or more cameras within a minute (decoding: ${decodingNow})`), { setup: false });
+    handle('sw:decodeError', ({ id, codec, error } = {}) => {
+      const number = loadConfig(configFile).config.cameras.findIndex(c => c.id === id) + 1;
+      // "cam #", because a camera's own name may be "Camera 3" and names are taken out of the log.
+      note(`decode error on cam #${number || '?'} (${codec === 'H265' || codec === 'H264' ? codec : '?'}): ${String(error || 'no error text').slice(0, 300)}`);
+    }, { setup: false });
     handle('sw:decoders', () => decoders.list(), { setup: false });
     handle('sw:autostart', on => app.setLoginItemSettings({ openAtLogin: !!on, args: ['--kiosk'] }));
     handle('sw:export', async () => {

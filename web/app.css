@@ -31,6 +31,7 @@ button:disabled { opacity: .5; }
 .cover { z-index: 2; }
 .cover.over { background: rgba(9, 34, 38, .25); text-shadow: 0 0 4px #000, 0 0 4px #000; }
 .cover + .name { z-index: 3; }
+.warning { border-left: 4px solid var(--red); padding-left: .8em; }
 .offer { position: fixed; z-index: 6; top: 1vh; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .8em; width: max-content; max-width: 96vw; padding: .5em 1em; background: var(--red); border-radius: 10px; }
 .big { background: #000; z-index: 3; }
 .big .tile { inset: 0; border: 0; }

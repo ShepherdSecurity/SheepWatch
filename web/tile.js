@@ -32,6 +32,11 @@ class Video extends VideoRTC {
 }
 customElements.define('sw-video', Video);
 
+const codecOf = (p, camera) => {
+  const codecs = p?.mseCodecs ?? '';
+  return codecs.includes('hvc1') ? 'H265' : codecs.includes('avc1') ? 'H264' : camera.codec;
+};
+
 const canPlayH265 = !!window.MediaSource?.isTypeSupported('video/mp4; codecs="hvc1.1.6.L153.B0"');
 
 function player(url, { onrefused, onlost, onwhy }, key) {
@@ -52,9 +57,8 @@ function measure(key, p, camera, frozen) {
   const v = p?.video;
   if (!v) return;
   const quality = v.getVideoPlaybackQuality?.();
-  const codecs = p.mseCodecs ?? '';
   health.sample(key, {
-    codec: codecs.includes('hvc1') ? 'H265' : codecs.includes('avc1') ? 'H264' : camera.codec,
+    codec: codecOf(p, camera),
     width: v.videoWidth, height: v.videoHeight, frames: quality?.totalVideoFrames ?? 0, dropped: quality?.droppedVideoFrames ?? 0,
     behind: ready(v.buffered, v.currentTime).ahead, frozen,
     decoder: decoders.has(v.currentSrc) ? (decoders.get(v.currentSrc) ? 'Graphics card' : 'Processor') : null,
@@ -137,7 +141,7 @@ export function makeTile(camera, { url, delay = 0, quality = 's', onPlaying, ref
         onwhy: text => { error = text; },
         onlost: (why, from) => {
           if (dead || from !== live?.node) return;
-          health.lost(key, why, Date.now());
+          health.lost(key, why, Date.now(), { codec: codecOf(from, camera), error: from.video?.error?.message });
           keep();
           drop();
           picture.replaceChildren(...(still ? [still] : []));
@@ -158,6 +162,7 @@ export function makeTile(camera, { url, delay = 0, quality = 's', onPlaying, ref
         const { frozen, reconnect } = watch.check(position, Date.now());
         if (position > 0 && !frozen) {
           retry.moving(Date.now());
+          health.back(key, Date.now());
           still?.remove();
           still = null;
         }
@@ -171,5 +176,5 @@ export function makeTile(camera, { url, delay = 0, quality = 's', onPlaying, ref
     }, delay);
     stopRetry = () => clearTimeout(pending);
   }
-  return { node, camera, key, stop() { dead = true; clearTimeout(starter); clearInterval(timer); stopRetry(); live?.stop(); node.remove(); } };
+  return { node, camera, key, stop() { dead = true; health.end(key, Date.now()); clearTimeout(starter); clearInterval(timer); stopRetry(); live?.stop(); node.remove(); } };
 }

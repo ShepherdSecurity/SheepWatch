@@ -5,7 +5,7 @@ import { describe as rtspDescribe } from './rtsp.js';
 import { makePin } from './pin.js';
 import { cleanAddress, cleanHost, recorderAddress, streamAddress } from './addresses.js';
 import { loadConfig, saveConfig } from './config-store.js';
-import { DECODING, decodingOf } from './decoding.js';
+import { DECODING, NO_PROCESSOR, decodingFor, usesH265 } from './decoding.js';
 import { applyArrangement } from '../web/arrange.js';
 import { askReplay, replaySpan, WHY } from './replay.js';
 import { seal, unseal } from './secrets.js';
@@ -69,7 +69,7 @@ export class Recorders {
       perPage: c.perPage,
       seconds: c.seconds,
       pinSet: !!c.pin,
-      decoding: decodingOf(c),
+      decoding: decodingFor(c),
     };
   }
 
@@ -137,7 +137,8 @@ export class Recorders {
   setDecoding(value) {
     if (!DECODING.includes(value)) throw new Error('Unknown video decoding setting.');
     const config = this.load();
-    if (decodingOf(config) === value) return false;
+    if (value === 'processor' && usesH265(config)) throw new Error(NO_PROCESSOR);
+    if (config.decoding === value) return false;
     config.decoding = value;
     saveConfig(this.file, config);
     return true;

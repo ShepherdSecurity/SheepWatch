@@ -1,4 +1,4 @@
-import { DecodeWatch } from './wall-logic.js';
+import { DecodeTrouble } from './wall-logic.js';
 
 // What each picture has been doing lately, for Details, Camera health and the report. Readings stay after
 // the live screen is left, so Setup can show them. The report never holds a name, address or password.
@@ -8,7 +8,7 @@ const LONG_WAIT = 1000; // a gap in the data worth remembering
 export const decoders = new Map();
 
 export class Health {
-  constructor() { this.records = new Map(); this.watch = new DecodeWatch(); this.onTrouble = null; }
+  constructor() { this.records = new Map(); this.trouble = new DecodeTrouble(); this.onDecodeError = null; this.live = new Set(); }
 
   record(key) {
     let r = this.records.get(key);
@@ -17,15 +17,26 @@ export class Health {
   }
 
   /** A new player for this picture: its counters start from nothing. */
-  begin(key) { Object.assign(this.record(key), { marks: [], lastData: null, bytes: 0, dropped: 0 }); }
+  begin(key) { this.live.add(key); Object.assign(this.record(key), { marks: [], lastData: null, bytes: 0, dropped: 0 }); }
+
+  /** The picture moves. */
+  back(key, now) { this.trouble.back(key, now); }
+
+  /** The picture has left the screen. */
+  end(key, now) { this.live.delete(key); this.trouble.back(key, now); }
+
+  /** What codec this camera's small picture was last seen playing. */
+  codec(cameraId) { return this.records.get(`${cameraId}s`)?.codec; }
 
   stop(key, now) { this.record(key).stops.push(now); }
 
   /** A connection given up on. @param why 'decode error', 'connection closed', 'no movement'… */
-  lost(key, why, now) {
+  lost(key, why, now, { codec, error } = {}) {
     this.record(key).lost.push([now, why]);
+    if (why !== 'decode error') return;
     // The key is the camera's id and its quality letter.
-    if (why === 'decode error' && this.watch.add(key.slice(0, -1), now)) this.onTrouble?.();
+    this.trouble.error(key, now);
+    this.onDecodeError?.({ id: key.slice(0, -1), codec, error });
   }
 
   data(key, bytes, now) {
@@ -99,7 +110,7 @@ export function worstFirst(cameras, h = health) {
 }
 
 /** Text to paste into a bug report. Cameras and recorders go by number, never by name or address. */
-export function report({ cameras, recorders = [], version = '' }, h = health) {
+export function report({ cameras, recorders = [], version = '', graphicsLog = [] }, h = health) {
   const lines = [`SheepWatch ${version} camera health, ${cameras.length} cameras, worst first`.replace('  ', ' '),
     'Camera numbers are the order in Setup > Camera names, order and size.'];
   for (const { camera, number, reading } of worstFirst(cameras, h)) {
@@ -107,5 +118,6 @@ export function report({ cameras, recorders = [], version = '' }, h = health) {
     const where = [n >= 0 && `recorder ${n + 1}`, recorders[n]?.brand, Number.isInteger(camera.channel) && `channel ${camera.channel}`].filter(Boolean).join(' ');
     lines.push(`Camera ${number}${where ? ` (${where})` : ''}: ${describeReading(reading).map(([k, v]) => `${k} ${v}`).join('; ')}`);
   }
+  if (graphicsLog.length) lines.push('Graphics and decode errors (cam # is the camera number above):', ...graphicsLog);
   return lines.join('\n');
 }

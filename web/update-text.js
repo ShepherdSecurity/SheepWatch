@@ -8,7 +8,7 @@ export function ago(then, now = Date.now()) {
 }
 
 export function headline(u, now = Date.now()) {
-  if (!u.supported) return 'Updates only work in the installed app.';
+  if (!u.supported) return u.handBuilt ? "This copy can't update itself" : 'Updates only work in the installed app.';
   if (u.step === 'checking') return 'Checking…';
   if (u.step === 'downloading') return `Downloading version ${u.newer}… ${u.percent}%. The cameras keep running.`;
   if (u.step === 'installing') return 'Restarting to update…';
