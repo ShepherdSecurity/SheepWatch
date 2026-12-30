@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 
 const md5 = s => createHash('md5').update(s).digest('hex');
 
-export async function fakeRecorder({ user = 'view', password = 'secret', auth = 'digest', paths, hevc = [] }) {
+export async function fakeRecorder({ user = 'view', password = 'secret', auth = 'digest', paths, hevc = [], forbid = [] }) {
   const log = { refused: 0, requests: [] };
   const server = net.createServer(socket => {
     socket.on('error', () => {});
@@ -28,6 +28,7 @@ export async function fakeRecorder({ user = 'view', password = 'secret', auth = 
         if (header) log.refused++;
         return reply('401 Unauthorized', auth === 'basic' ? 'WWW-Authenticate: Basic realm="rec"\r\n' : 'WWW-Authenticate: Digest realm="rec", nonce="abc"\r\n');
       }
+      if (forbid.includes(path)) return reply('403 Forbidden');
       if (!paths.includes(path)) return reply('404 Not Found');
       const codec = hevc.includes(path) ? 'H265' : 'H264';
       reply('200 OK', 'Content-Type: application/sdp\r\n', `v=0\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 ${codec}/90000\r\n`);

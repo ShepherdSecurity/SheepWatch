@@ -6,6 +6,7 @@ import { makePin } from './pin.js';
 import { cleanAddress, cleanHost, recorderAddress, streamAddress } from './addresses.js';
 import { loadConfig, saveConfig } from './config-store.js';
 import { applyArrangement } from '../web/arrange.js';
+import { askReplay, replaySpan, WHY } from './replay.js';
 import { seal, unseal } from './secrets.js';
 import { scan as realScan } from './scan.js';
 
@@ -60,7 +61,7 @@ export class Recorders {
   view() {
     const c = this.load();
     return {
-      recorders: c.recorders.map(({ sealed, ...r }) => r),
+      recorders: c.recorders.map(({ sealed, ...r }) => ({ ...r, canReplay: !!brandById(r.brand)?.replay })),
       cameras: c.cameras.map(({ full, small, ...cam }) => cam),
       views: c.views,
       viewId: c.viewId,
@@ -186,6 +187,22 @@ export class Recorders {
     if (!r || r.needsPassword) return;
     r.needsPassword = true;
     await this.save(config);
+  }
+
+  /** Finds one camera's recording from `secondsBack` ago. The url it returns holds the password. */
+  async replay(cameraId, secondsBack, now = Date.now()) {
+    const config = this.load();
+    const cam = config.cameras.find(c => c.id === cameraId);
+    const r = config.recorders.find(x => x.id === cam?.recorderId);
+    const brand = r && brandById(r.brand);
+    if (!brand?.replay) return { ok: false, message: WHY.brand };
+    if (r.needsPassword) return { ok: false, message: WHY.password };
+    let password = '';
+    if (r.sealed) try { password = unseal(this.safeStorage, r.sealed); } catch { return { ok: false, message: WHY.password }; }
+    const span = replaySpan(now, Number(secondsBack) || 60);
+    const found = await askReplay({ host: r.host, port: r.port, user: r.user, password, brand, channel: cam.channel, ...span, describe: this.describe });
+    if (found.refused) await this.markRefused(cameraId);
+    return { ...found, ...span };
   }
 
   /** One ask per recorder before the engine opens many connections with a password that may have changed. */

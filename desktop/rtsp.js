@@ -86,7 +86,7 @@ export function describe({ secure = false, host, port, path, user = '', password
         } else if (r.status === 200) {
           const codec = videoCodec(r.body);
           finish(codec ? { result: 'ok', codec } : { result: 'empty' });
-        } else finish({ result: 'empty' });
+        } else finish({ result: 'empty', status: r.status });
       }
     });
   });
