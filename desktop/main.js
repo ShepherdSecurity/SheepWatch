@@ -5,6 +5,7 @@ import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, normalize, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Engine } from './engine.js';
+import { createLog } from './log.js';
 import { loadConfig } from './config-store.js';
 import { Recorders } from './recorders.js';
 import { BRANDS } from './brands.js';
@@ -25,9 +26,11 @@ function start() {
   let awake = null;
   const configFile = join(app.getPath('userData'), 'config.json');
   const exe = app.isPackaged ? join(process.resourcesPath, 'go2rtc', 'go2rtc.exe') : join(here, '..', 'vendor', 'go2rtc', 'go2rtc.exe');
-  const engine = new Engine({ exe, dir: join(app.getPath('userData'), 'engine'), log: line => console.log(String(line).trimEnd()) });
+  let recorders = null;
+  const log = createLog({ file: join(app.getPath('userData'), 'sheepwatch.log'), hidden: () => recorders?.privateWords() ?? [] });
+  const engine = new Engine({ exe, dir: join(app.getPath('userData'), 'engine'), log });
 
-  const recorders = new Recorders({ file: configFile, safeStorage, changed: async () => { if (engine.available) await engine.start(recorders.streams()); } });
+  recorders = new Recorders({ file: configFile, safeStorage, changed: async () => { if (engine.available) await engine.start(recorders.streams()); } });
 
   const gate = new PinGate();
   let unlocked = false;
@@ -78,16 +81,17 @@ function start() {
   app.on('window-all-closed', () => app.quit());
   app.on('will-quit', () => engine.stop());
   process.on('exit', () => engine.stop());
-  process.on('uncaughtException', e => { console.error(e.message); engine.stop(); app.exit(1); });
+  process.on('uncaughtException', e => { log(e.message); engine.stop(); app.exit(1); });
 
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
+    log(`SheepWatch ${app.getVersion()} started`);
     protocol.handle(SCHEME, request => {
       const file = normalize(join(WEB, decodeURIComponent(new URL(request.url).pathname)));
       if (!file.startsWith(WEB + sep)) return new Response('Not found', { status: 404 });
       return net.fetch(pathToFileURL(file).toString());
     });
-    session.defaultSession.setPermissionRequestHandler((_w, permission, done) => done(permission === 'fullscreen'));
+    session.defaultSession.setPermissionRequestHandler((_w, permission, done) => done(permission === 'fullscreen' || permission === 'clipboard-sanitized-write'));
     // The engine wants a login and its own origin. They are added here, so the page never holds the password.
     session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['ws://127.0.0.1/*', 'http://127.0.0.1/*'] }, (details, done) => {
       const info = engine.info;
@@ -142,8 +146,8 @@ function start() {
     handle('sw:removeRecorder', id => recorders.removeRecorder(id));
     handle('sw:removeCamera', id => recorders.removeCamera(id));
     engine.killLeftover();
-    await recorders.preflight().catch(e => console.error(e.message));
-    if (engine.available) await engine.start(recorders.streams()).catch(e => console.error(e.message));
+    await recorders.preflight().catch(e => log(e.message));
+    if (engine.available) await engine.start(recorders.streams()).catch(e => log(e.message));
     open();
   });
 }

@@ -1,6 +1,7 @@
 // Setup: camera names, order and size, views, the PIN, start with Windows, backup.
 import { el, field } from './dom.js';
 import { SPEEDS } from './wall-logic.js';
+import { describeReading, report, worstFirst } from './health.js';
 
 export function more(state, host, { act, say, draw }) {
   const button = (label, fn, props = {}) => {
@@ -24,6 +25,23 @@ export function more(state, host, { act, say, draw }) {
     return row;
   });
   const order = el('details', { class: 'card' }, el('summary', {}, 'Camera names, order and size'), el('p', {}, 'Drag a row, or use the arrows. Larger cameras get the big spots first.'), ...rows);
+
+  const copy = button('Copy report', async () => {
+    const text = report(state);
+    try {
+      await navigator.clipboard.writeText(text);
+      say('Report copied. It has no names, addresses or passwords.');
+    } catch {
+      copy.after(el('textarea', { value: text, readOnly: true, rows: 10, 'aria-label': 'Report' }));
+      say('Select the report below and copy it.');
+    }
+  });
+  const condition = el('details', { class: 'card' }, el('summary', {}, 'Camera health'),
+    el('p', {}, 'Worst first, from the last 5 minutes each camera was on screen. Watch Show all for 5 minutes first. On the live screen, right-click a camera for the same.'),
+    copy,
+    ...worstFirst(state.cameras).map(({ camera, number, reading }) => el('div', { class: 'row' },
+      el('span', {}, `${number}. ${camera.name}`),
+      el('small', {}, describeReading(reading).map(([k, v]) => `${k}: ${v}`).join(' · ')))));
 
   const viewForm = view => {
     const name = field('View name', { value: view?.name ?? '' });
@@ -60,5 +78,5 @@ export function more(state, host, { act, say, draw }) {
       await draw();
     }, { class: 'quiet' }));
 
-  return [state.cameras.length ? order : null, state.cameras.length ? views : null, locking, backup].filter(Boolean);
+  return [state.cameras.length ? order : null, state.cameras.length ? views : null, state.cameras.length ? condition : null, locking, backup].filter(Boolean);
 }

@@ -10,6 +10,17 @@ export const backoff = tries => Math.min(1000 * 2 ** tries, 30000);
 /** Camera addresses carry passwords; they must never reach a log. */
 export const redact = text => String(text).replace(/\b((?:rtsp|rtsps|rtspx):\/\/)[^\s/]*@/gi, '$1***@');
 
+/** Whole lines only, so a password can't be cut in two and slip past the clean-up. */
+export function byLine(out, take) {
+  let rest = '';
+  out.on('data', d => {
+    const lines = (rest + d).split('\n');
+    rest = lines.pop().slice(-8000);
+    for (const line of lines) if (line.trim()) take(line.trimEnd());
+  });
+  out.on('end', () => { if (rest.trim()) take(rest.trimEnd()); rest = ''; });
+}
+
 export function freePort() {
   return new Promise((resolve, reject) => {
     const s = createServer();
@@ -82,7 +93,7 @@ export class Engine {
     this.child = child;
     this.info = { url: `ws://127.0.0.1:${port}/api/ws`, port, username, password };
     if (child.pid) writeFileSync(this.pidFile, String(child.pid));
-    for (const out of [child.stdout, child.stderr]) out?.on('data', d => this.log(redact(d)));
+    for (const out of [child.stdout, child.stderr]) if (out) byLine(out, line => this.log(redact(line)));
     const started = Date.now();
     let gone = false;
     const died = why => {
