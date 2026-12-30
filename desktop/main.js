@@ -114,6 +114,7 @@ function start() {
     handle('sw:renameCamera', (id, text) => recorders.renameCamera(id, text));
     handle('sw:setLarger', (id, on) => recorders.setLarger(id, on));
     handle('sw:moveCamera', (id, to) => recorders.moveCamera(id, to));
+    handle('sw:arrange', (viewId, layout) => recorders.arrange(viewId, layout));
     handle('sw:saveView', form => recorders.saveView(form));
     handle('sw:removeView', id => recorders.removeView(id));
     handle('sw:startOn', id => recorders.startOn(id));

@@ -7,6 +7,6 @@ const call = name => async (...args) => {
   return r.value;
 };
 contextBridge.exposeInMainWorld('sheepwatch', Object.fromEntries(
-  ['state', 'prefs', 'check', 'add', 'addByAddress', 'edit', 'removeRecorder', 'removeCamera', 'unlock', 'lock', 'quit', 'refused', 'renameCamera', 'setLarger', 'moveCamera', 'saveView', 'removeView', 'startOn', 'setPin', 'autostart', 'export', 'import']
+  ['state', 'prefs', 'check', 'add', 'addByAddress', 'edit', 'removeRecorder', 'removeCamera', 'unlock', 'lock', 'quit', 'refused', 'renameCamera', 'setLarger', 'moveCamera', 'arrange', 'saveView', 'removeView', 'startOn', 'setPin', 'autostart', 'export', 'import']
     .map(n => [n, call(n)])));
 contextBridge.exposeInMainWorld('sheepwatchEvents', { onAskPin: fn => ipcRenderer.on('sw:askPin', () => fn()) });

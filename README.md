@@ -20,9 +20,13 @@ To leave kiosk mode, press Alt+F4.
 
 Anything else (UniFi Protect, Hanwha, Digital Watchdog, single cameras) goes under **Add by address**.
 
+## Arrange
+
+**Arrange** on the bottom bar: drag a camera onto another and they trade places. Drag it onto ◀ or ▶ to send it to another page. **Larger** (on the picture, or right-click) gives that spot double size. Keyboard: arrows pick a camera, Enter grabs and drops it. **Done** saves, **Cancel** puts it back. Each view remembers its own arrangement.
+
 ## Setup
 
-- **Names, order and size:** drag cameras into order; tick **Larger** to give one a double-size spot.
+- **Names, order and size:** drag cameras into order; tick **Larger** to give one a double-size spot. This is the **All cameras** order; a view you've arranged keeps its own.
 - **Views:** make named sets (Kids area, Parking lot) and switch with one tap at the bottom of the screen. **Starts on** picks the one shown at start.
 - **PIN:** with a PIN, setup and closing the kiosk ask for it.
 - **Start with Windows in kiosk mode:** one tick.

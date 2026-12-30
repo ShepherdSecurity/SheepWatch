@@ -5,6 +5,7 @@ import { describe as rtspDescribe } from './rtsp.js';
 import { makePin } from './pin.js';
 import { cleanAddress, cleanHost, recorderAddress, streamAddress } from './addresses.js';
 import { loadConfig, saveConfig } from './config-store.js';
+import { applyArrangement } from '../web/arrange.js';
 import { seal, unseal } from './secrets.js';
 import { scan as realScan } from './scan.js';
 
@@ -84,6 +85,14 @@ export class Recorders {
     saveConfig(this.file, config);
   }
 
+  /** Saves where cameras sit on the live screen for one view, or for "All cameras" (null). */
+  arrange(viewId, layout) {
+    const config = this.load();
+    if (!Array.isArray(layout?.order) || !Array.isArray(layout.large)) return;
+    applyArrangement(config, viewId, layout);
+    saveConfig(this.file, config);
+  }
+
   saveView(form) {
     const config = this.load();
     const cameras = config.cameras.filter(c => form.cameras?.includes(c.id)).map(c => c.id);
@@ -91,6 +100,7 @@ export class Recorders {
     if (!cameras.length) throw new Error('Tick at least one camera.');
     const view = { id: config.views.some(v => v.id === form.id) ? form.id : id(), name: name(form.name), cameras, perPage: count(Number(form.perPage)), seconds: speed(Number(form.seconds)) };
     const at = config.views.findIndex(v => v.id === view.id);
+    if (config.views[at]?.layout) view.layout = config.views[at].layout;
     if (at < 0) config.views.push(view); else config.views[at] = view;
     saveConfig(this.file, config);
     return view.id;
@@ -145,7 +155,12 @@ export class Recorders {
     });
     const known = new Set(cameras.map(c => c.id));
     const views = data.views.filter(v => safeId(v?.id) && Array.isArray(v.cameras))
-      .map(v => ({ id: v.id, name: name(v.name, 'View'), cameras: v.cameras.filter(c => known.has(c)), perPage: count(v.perPage), seconds: speed(v.seconds) }));
+      .map(v => {
+        const view = { id: v.id, name: name(v.name, 'View'), cameras: v.cameras.filter(c => known.has(c)), perPage: count(v.perPage), seconds: speed(v.seconds) };
+        const kept = list => (Array.isArray(list) ? list.filter(c => known.has(c)) : []);
+        if (v.layout) view.layout = { order: kept(v.layout.order), large: kept(v.layout.large) };
+        return view;
+      });
     const config = this.load();
     Object.assign(config, { recorders, cameras, views, viewId: views.some(v => v.id === data.viewId) ? data.viewId : null, perPage: count(data.perPage), seconds: speed(data.seconds) });
     await this.save(config);
@@ -270,7 +285,10 @@ export class Recorders {
 
   drop(config, ids) {
     config.cameras = config.cameras.filter(c => !ids.includes(c.id));
-    for (const v of config.views) v.cameras = v.cameras.filter(c => !ids.includes(c));
+    for (const v of config.views) {
+      v.cameras = v.cameras.filter(c => !ids.includes(c));
+      if (v.layout) for (const list of ['order', 'large']) v.layout[list] = v.layout[list].filter(c => !ids.includes(c));
+    }
   }
 
   /** The engine's stream list: <camera>s (small) and <camera>f (full). A recorder whose password is missing

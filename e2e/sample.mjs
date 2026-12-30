@@ -43,6 +43,47 @@ for (const [width, height] of [[1920, 1080], [3840, 2160], [1366, 768]]) {
   assert.equal(await page.locator('.big').isVisible(), false);
   await page.mouse.move(20, 20);
   await page.screenshot({ path: join(out, `sample-12-${width}.png`) });
+
+  // Arrange: trade two cameras by dragging, with the keyboard and across pages; the players stay.
+  const names = () => page.locator('.layer:not(.waiting) .tile .name').allTextContents();
+  const button = name => page.getByRole('button', { name, exact: true });
+  await page.getByRole('button', { name: 'Page back' }).click();
+  await page.waitForTimeout(100);
+  const before = await names();
+  await button('Arrange').click();
+  await page.locator('.layer:not(.waiting) .picture > *').evaluateAll(ps => ps.forEach(p => { p.kept = true; }));
+  const drag = async (from, to) => {
+    const a = await from.boundingBox(), b = await to.boundingBox();
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 5 });
+    await page.mouse.up();
+  };
+  const tile = i => page.locator('.layer:not(.waiting) .tile').filter({ has: page.getByText(before[i], { exact: true }) });
+  const [first, second] = [await tile(0).boundingBox(), await tile(1).boundingBox()];
+  await drag(tile(0), tile(1));
+  assert.deepEqual([await tile(0).boundingBox(), await tile(1).boundingBox()], [second, first]);
+  assert.equal(await page.locator('.layer:not(.waiting) .picture > *').evaluateAll(ps => ps.every(p => p.kept)), true);
+  await page.screenshot({ path: join(out, `arrange-${width}.png`) });
+  await drag(tile(2), button('Page forward'));
+  assert.ok((await names()).includes(before[2]));
+  await button('Cancel').click();
+  await page.waitForTimeout(100);
+  assert.ok((await names()).length === 12);
+  await button('Arrange').click();
+  await page.locator('.layer:not(.waiting) .tile .size').first().click();
+  await page.keyboard.press('Escape');
+  await button('Arrange').click();
+  await page.locator('body').evaluate(() => document.activeElement.blur());
+  const spots = () => page.locator('.layer:not(.waiting) .tile').evaluateAll(ts => ts.map(t => ({ name: t.querySelector('.name').textContent, x: t.getBoundingClientRect().x, y: t.getBoundingClientRect().y }))
+    .sort((a, b) => a.y - b.y || a.x - b.x).map(t => t.name));
+  const start = await spots();
+  for (const key of ['Enter', 'ArrowRight', 'Enter']) await page.keyboard.press(key);
+  const after = await spots();
+  assert.notDeepEqual(after, start);
+  await button('Done').click();
+  assert.deepEqual(await spots(), after);
+  assert.equal(await page.locator('.size').count(), 0);
   assert.deepEqual(errors, []);
   console.log(`${width}x${height} ok`);
   await page.close();
