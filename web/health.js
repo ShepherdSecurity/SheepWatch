@@ -1,14 +1,18 @@
+import { DecodeWatch } from './wall-logic.js';
+
 // What each picture has been doing lately, for Details, Camera health and the report. Readings stay after
 // the live screen is left, so Setup can show them. The report never holds a name, address or password.
 export const HEALTH_WINDOW = 5 * 60 * 1000;
 const LONG_WAIT = 1000; // a gap in the data worth remembering
+/** video address -> true when it's decoded on the graphics card. Filled by the app; empty in a browser. */
+export const decoders = new Map();
 
 export class Health {
-  constructor() { this.records = new Map(); }
+  constructor() { this.records = new Map(); this.watch = new DecodeWatch(); this.onTrouble = null; }
 
   record(key) {
     let r = this.records.get(key);
-    if (!r) this.records.set(key, r = { stops: [], waits: [], drops: [], marks: [], lastData: null, bytes: 0, dropped: 0, at: null });
+    if (!r) this.records.set(key, r = { lost: [], decoder: null, stops: [], waits: [], drops: [], marks: [], lastData: null, bytes: 0, dropped: 0, at: null });
     return r;
   }
 
@@ -17,6 +21,13 @@ export class Health {
 
   stop(key, now) { this.record(key).stops.push(now); }
 
+  /** A connection given up on. @param why 'decode error', 'connection closed', 'no movement'… */
+  lost(key, why, now) {
+    this.record(key).lost.push([now, why]);
+    // The key is the camera's id and its quality letter.
+    if (why === 'decode error' && this.watch.add(key.slice(0, -1), now)) this.onTrouble?.();
+  }
+
   data(key, bytes, now) {
     const r = this.record(key);
     r.bytes += bytes;
@@ -24,7 +35,7 @@ export class Health {
     r.lastData = now;
   }
 
-  /** @param seen {codec, width, height, frames, dropped, behind, frozen}; frames and dropped count up from the start */
+  /** @param seen {codec, width, height, frames, dropped, behind, frozen, decoder}; frames and dropped count up from the start */
   sample(key, seen, now) {
     const r = this.record(key);
     r.marks.push({ now, frames: seen.frames, bytes: r.bytes });
@@ -34,8 +45,9 @@ export class Health {
     r.kbps = seconds > 0 ? (r.bytes - first.bytes) * 8 / 1000 / seconds : null;
     if (seen.dropped > r.dropped) r.drops.push([now, seen.dropped - r.dropped]);
     r.dropped = seen.dropped;
+    if (seen.decoder) r.decoder = seen.decoder;
     Object.assign(r, { codec: seen.codec, width: seen.width, height: seen.height, behind: seen.behind, frozen: seen.frozen, at: now });
-    for (const list of [r.stops, r.waits, r.drops]) while (list.length && (list[0][0] ?? list[0]) <= now - HEALTH_WINDOW) list.shift();
+    for (const list of [r.stops, r.waits, r.drops, r.lost]) while (list.length && (list[0][0] ?? list[0]) <= now - HEALTH_WINDOW) list.shift();
   }
 
   /** The last five minutes up to the last time this picture was on screen, or null if it never was. */
@@ -43,7 +55,12 @@ export class Health {
     const r = this.records.get(key);
     if (!r || r.at === null) return null;
     const from = r.at - HEALTH_WINDOW;
+    const lost = r.lost.filter(([t]) => t > from);
+    const reasons = new Map();
+    for (const [, why] of lost) reasons.set(why, (reasons.get(why) ?? 0) + 1);
     return {
+      decoder: r.decoder, decodeErrors: reasons.get('decode error') ?? 0, reconnects: lost.length,
+      reasons: [...reasons].map(([why, n]) => `${why} ${n}`).join(', '),
       codec: r.codec, width: r.width, height: r.height, fps: r.fps, kbps: r.kbps, behind: r.behind, frozen: r.frozen, at: r.at,
       stops: r.stops.filter(t => t > from).length,
       longestWait: r.waits.reduce((m, [t, s]) => (t > from ? Math.max(m, s) : m), 0),
@@ -68,10 +85,13 @@ export function describeReading(r) {
     ['Stops, last 5 minutes', String(r.stops)],
     ['Longest wait for data', r.longestWait ? `${show(r.longestWait, 1)} s` : 'under 1 s'],
     ['Dropped frames, last 5 minutes', String(r.dropped)],
+    ['Decode errors, last 5 minutes', String(r.decodeErrors)],
+    ['Reconnects, last 5 minutes', r.reconnects ? `${r.reconnects} (${r.reasons})` : '0'],
+    ['Decoded by', r.decoder ?? '?'],
   ];
 }
 
-const score = r => (r ? (r.frozen ? 1e9 : 0) + r.stops * 1e6 + r.longestWait * 1e4 + r.dropped : -1);
+const score = r => (r ? (r.frozen ? 1e9 : 0) + (r.stops + r.reconnects) * 1e6 + r.longestWait * 1e4 + r.dropped : -1);
 /** Cameras with their readings, worst first; ones never on screen go last. */
 export function worstFirst(cameras, h = health) {
   return cameras.map((camera, i) => ({ camera, number: i + 1, reading: h.read(`${camera.id}s`) }))

@@ -3,6 +3,7 @@ import { showSetup } from './setup.js';
 import { showWall } from './wall.js';
 import { sampleCameras } from './wall-logic.js';
 import { el, field } from './dom.js';
+import { decoders, health } from './health.js';
 
 const $ = id => document.getElementById(id);
 const host = window.sheepwatch; // Windows app; missing in a plain browser
@@ -78,6 +79,31 @@ function trySample() {
   const arranger = { unlock: async () => true, save: async () => {}, lock() {} };
   leave = showWall($('wall'), { cameras: sampleCameras(), sample: true, arranger, onSetup: start });
 }
+
+// Which part of the PC decodes each picture, for Camera health.
+if (host) setInterval(async () => {
+  if ($('wall').hidden) return;
+  const list = await host.decoders().catch(() => []);
+  decoders.clear();
+  for (const [url, hardware] of list) decoders.set(url, hardware);
+}, 2000);
+
+// Automatic: errors on several cameras are noted, and outside the kiosk the fix is offered.
+health.onTrouble = async () => {
+  if (!host) return;
+  await host.decodeTrouble();
+  const state = await host.state();
+  if (state.kiosk || state.decoding !== 'auto') return;
+  const box = el('div', { class: 'offer', role: 'alert' },
+    el('span', {}, 'Several cameras had video errors. SheepWatch can restart and use the processor instead.'),
+    el('button', { type: 'button', onclick: async () => {
+      box.remove();
+      if ((await host.state()).locked && !(await askPin('PIN to change video decoding', 'Unlock', value => host.unlock(value)))) return;
+      await host.setDecoding('processor');
+    } }, 'Switch to Processor only'),
+    el('button', { type: 'button', class: 'quiet', onclick: () => box.remove() }, 'Not now'));
+  document.body.append(box);
+};
 
 // Closing the kiosk asks for the PIN.
 window.sheepwatchEvents?.onAskPin(() => askPin('PIN to close SheepWatch', 'Close SheepWatch', value => host.quit(value)));

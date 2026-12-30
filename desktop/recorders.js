@@ -5,6 +5,7 @@ import { describe as rtspDescribe } from './rtsp.js';
 import { makePin } from './pin.js';
 import { cleanAddress, cleanHost, recorderAddress, streamAddress } from './addresses.js';
 import { loadConfig, saveConfig } from './config-store.js';
+import { DECODING, decodingOf } from './decoding.js';
 import { applyArrangement } from '../web/arrange.js';
 import { askReplay, replaySpan, WHY } from './replay.js';
 import { seal, unseal } from './secrets.js';
@@ -68,6 +69,7 @@ export class Recorders {
       perPage: c.perPage,
       seconds: c.seconds,
       pinSet: !!c.pin,
+      decoding: decodingOf(c),
     };
   }
 
@@ -129,6 +131,16 @@ export class Recorders {
     const config = this.load();
     config.viewId = config.views.some(v => v.id === viewId) ? viewId : null;
     saveConfig(this.file, config);
+  }
+
+  /** Saved for this PC only. Returns true when it changed, so the app can restart. */
+  setDecoding(value) {
+    if (!DECODING.includes(value)) throw new Error('Unknown video decoding setting.');
+    const config = this.load();
+    if (decodingOf(config) === value) return false;
+    config.decoding = value;
+    saveConfig(this.file, config);
+    return true;
   }
 
   /** An empty PIN turns it off. */
