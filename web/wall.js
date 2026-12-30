@@ -4,6 +4,7 @@ import { el } from './dom.js';
 import { applyArrangement, layoutOf, viewList } from './arrange.js';
 import { arrangeMode } from './arrange-mode.js';
 import { makeTile } from './tile.js';
+import { describeReading, health } from './health.js';
 import { Rotation, SPEEDS, step, wrap } from './wall-logic.js';
 
 export function showWall(root, { cameras: all, views = [], viewId = null, perPage: allPerPage = 0, seconds: allSeconds = 15, url, kiosk = false, onSetup, onPrefs = () => {}, refused = new Set(), onRefused, arranger, sample = false }) {
@@ -204,12 +205,40 @@ export function showWall(root, { cameras: all, views = [], viewId = null, perPag
     if (tile) open(cameras.findIndex(c => c.id === tile.camera.id));
   });
   big.addEventListener('click', close);
+
+  // Right-click (or press and hold) a picture: what it has been doing lately.
+  let details = null;
+  function showDetails(tile) {
+    details?.close();
+    const list = el('dl', { class: 'health' });
+    const fill = () => list.replaceChildren(...describeReading(health.read(tile.key)).flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
+    fill();
+    const timer = setInterval(fill, 1000);
+    const box = el('dialog', { onclose: () => { clearInterval(timer); box.remove(); if (details === box) details = null; } },
+      el('h2', {}, tile.camera.name), tile.camera.sample ? el('p', {}, 'A sample camera has no video.') : list,
+      el('button', { type: 'button', onclick: () => box.close() }, 'Close'));
+    details = box;
+    document.body.append(box);
+    box.showModal();
+  }
+  stage.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    if (arranging) return; // there a right-click makes the camera larger
+    const node = e.target.closest('.tile');
+    const tile = node && current.tiles.find(t => t.node === node);
+    if (tile) showDetails(tile);
+  });
+  big.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    if (opened) showDetails(opened.full.node.classList.contains('ready') ? opened.full : opened.small);
+  });
+
   const keys = e => {
     if (arranging) {
       if (!arranging.key(e) && e.key === 'Escape') cancel();
       return;
     }
-    if (!opened) return;
+    if (!opened || details) return;
     if (e.key === 'Escape') close();
     if (e.key === 'ArrowRight') open(opened.index + 1);
     if (e.key === 'ArrowLeft') open(opened.index - 1);
@@ -221,7 +250,7 @@ export function showWall(root, { cameras: all, views = [], viewId = null, perPag
 
   return function leave() {
     gone = true; arranging?.stop(); arranging = null;
-    rotation.stop(); close(); current?.stop(); next?.stop();
+    rotation.stop(); details?.close(); close(); current?.stop(); next?.stop();
     window.removeEventListener('keydown', keys);
     window.removeEventListener('resize', resized);
     root.replaceChildren();

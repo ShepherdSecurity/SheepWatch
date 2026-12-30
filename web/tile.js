@@ -2,10 +2,13 @@
 import { el } from './dom.js';
 import { VideoRTC } from './player/video-rtc.js';
 import { FreezeWatch, whyNoPicture, isRefusal } from './wall-logic.js';
+import { holdUntilBuffered, ready } from './buffer.js';
+import { health } from './health.js';
 
 class Video extends VideoRTC {
   onopen() {
     const modes = super.onopen();
+    this.ws.addEventListener('message', e => { if (typeof e.data !== 'string') this.ondatasize?.(e.data.byteLength); });
     this.onmessage.refused = msg => { if (isRefusal(msg)) this.onrefused?.(); };
     return modes;
   }
@@ -14,20 +17,37 @@ class Video extends VideoRTC {
     super.oninit();
     this.video.controls = false;
     this.video.muted = true;
+    this.endHold = holdUntilBuffered(this.video, { onStop: () => this.onstall?.() });
   }
 }
 customElements.define('sw-video', Video);
 
 const canPlayH265 = !!window.MediaSource?.isTypeSupported('video/mp4; codecs="hvc1.1.6.L153.B0"');
 
-function player(url, onrefused) {
+function player(url, onrefused, key) {
   const p = new Video();
   p.onrefused = onrefused;
+  health.begin(key);
+  p.onstall = () => health.stop(key, Date.now());
+  p.ondatasize = bytes => health.data(key, bytes, Date.now());
   p.mode = 'mse';
   p.media = 'video';
   p.background = true;
   p.RECONNECT_TIMEOUT = 5000;
-  return { node: p, start: () => { p.src = url; }, stop: () => { clearTimeout(p.reconnectTID); if (p.video) p.ondisconnect(); p.remove(); } };
+  return { node: p, start: () => { p.src = url; }, stop: () => { p.endHold?.(); clearTimeout(p.reconnectTID); if (p.video) p.ondisconnect(); p.remove(); } };
+}
+
+/** Writes down what one player is showing right now. */
+function measure(key, p, camera, frozen) {
+  const v = p?.video;
+  if (!v) return;
+  const quality = v.getVideoPlaybackQuality?.();
+  const codecs = p.mseCodecs ?? '';
+  health.sample(key, {
+    codec: codecs.includes('hvc1') ? 'H265' : codecs.includes('avc1') ? 'H264' : camera.codec,
+    width: v.videoWidth, height: v.videoHeight, frames: quality?.totalVideoFrames ?? 0, dropped: quality?.droppedVideoFrames ?? 0,
+    behind: ready(v.buffered, v.currentTime).ahead, frozen,
+  }, Date.now());
 }
 
 function drawSample(canvas, n, t) {
@@ -49,6 +69,7 @@ export function makeTile(camera, { url, delay = 0, quality = 's', onPlaying, ref
   const node = el('div', { class: 'tile' }, picture, cover, el('div', { class: 'name' }, camera.name));
   let live = null, watch = null, dead = false, seen = false;
   let timer = null, starter = null;
+  const key = `${camera.id}${quality}`;
 
   if (camera.sample) {
     const canvas = el('canvas', { width: 320, height: 180 });
@@ -69,7 +90,7 @@ export function makeTile(camera, { url, delay = 0, quality = 's', onPlaying, ref
         refused.add(camera.recorderId);
         live.stop();
         onRefused?.(camera);
-      });
+      }, key);
       picture.replaceChildren(live.node);
       live.start();
     };
@@ -84,9 +105,10 @@ export function makeTile(camera, { url, delay = 0, quality = 's', onPlaying, ref
         cover.hidden = !frozen && !locked;
         if (locked) cover.textContent = 'The recorder refused the password. Type it again in Setup.';
         else if (frozen) cover.textContent = whyNoPicture(camera, canPlayH265);
+        measure(key, live?.node, camera, frozen || locked);
         if (reconnect && !locked) connect();
       }, 500);
     }, delay);
   }
-  return { node, camera, stop() { dead = true; clearTimeout(starter); clearInterval(timer); live?.stop(); node.remove(); } };
+  return { node, camera, key, stop() { dead = true; clearTimeout(starter); clearInterval(timer); live?.stop(); node.remove(); } };
 }

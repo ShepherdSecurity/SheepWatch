@@ -32,7 +32,7 @@ export async function showReplayCheck(host, camera, back) {
     if (over) return;
     over = true;
     clearInterval(timer);
-    video.pause?.();
+    video.endHold?.();
     clearTimeout(video.reconnectTID);
     if (video.video) { video.video.pause(); video.ondisconnect(); }
     host.replayStop();

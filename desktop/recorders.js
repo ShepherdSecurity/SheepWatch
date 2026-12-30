@@ -35,6 +35,17 @@ export class Recorders {
     await this.changed();
   }
 
+  /** Everything that must never be written to the log: names, addresses, logins. */
+  privateWords() {
+    const c = this.load();
+    const words = c.cameras.flatMap(cam => [cam.name, ...[cam.full, cam.small].map(u => { try { return new URL(u).hostname; } catch { return ''; } })]);
+    for (const r of c.recorders) {
+      words.push(r.name, r.host, r.user);
+      if (r.sealed) try { const p = unseal(this.safeStorage, r.sealed); words.push(p, encodeURIComponent(p)); } catch { /* sealed on another PC */ }
+    }
+    return words.filter(Boolean);
+  }
+
   /** How many on screen, how fast pages turn and which view. Cameras don't change, so the engine keeps running. */
   prefs({ viewId = null, perPage, seconds } = {}) {
     const config = this.load();

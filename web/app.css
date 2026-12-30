@@ -48,6 +48,10 @@ dialog form { margin: 0; }
 body.still #wall.arranging .bar { opacity: 1; pointer-events: auto; }
 .bar button.over { outline: 4px solid var(--cream); }
 .dragging { position: fixed; z-index: 5; transform: translate(-50%, -120%); padding: .2em .8em; background: var(--red); border-radius: 6px; pointer-events: none; white-space: nowrap; }
+dl.health { display: grid; grid-template-columns: auto auto; gap: .2em 1.5em; }
+dl.health dd { margin: 0; }
+.row small { color: var(--sage); text-align: right; }
+textarea { display: block; width: 100%; font: 14px/1.4 Consolas, monospace; margin-top: .8em; background: var(--dark); color: var(--cream); }
 /* Replay check */
 .replay-check { width: min(56em, 94vw); }
 .picture-box { position: relative; aspect-ratio: 16 / 9; max-height: 45vh; width: 100%; background: #000; }
