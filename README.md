@@ -38,10 +38,10 @@ First step, to prove it works with your recorder: **Setup** → open the recorde
 - **Views:** make named sets (Kids area, Parking lot) and switch with one tap at the bottom of the screen. **Starts on** picks the one shown at start.
 - **PIN:** with a PIN, setup and closing the kiosk ask for it.
 - **Start with Windows in kiosk mode:** one tick.
-- **Camera health:** what each camera has been doing, worst first. **Copy report** makes text with no names, addresses or passwords in it.
+- **Camera health:** what each camera has been doing, worst first, including dropped frames in a row, time spent catching up and how unevenly its video arrives. **Copy report** makes text with no names, addresses or passwords in it.
 - **Back up or move to another PC:** Export settings, then Import on the other PC and type each recorder's password again.
 
-**Choppy video?** Pictures run a second or two behind live so they stay smooth. Watch Show all for 5 minutes, then copy the report from Setup → Camera health. The app's log is `%APPDATA%\SheepWatch\sheepwatch.log`.
+**Choppy video?** Pictures run a second or two behind live so they stay smooth, and a few seconds behind for a camera whose video arrives unevenly (never more than about 5). Watch Show all for 5 minutes, then copy the report from Setup → Camera health. The app's log is `%APPDATA%\SheepWatch\sheepwatch.log`.
 
 **Pictures smearing, freezing or flashing with many cameras?** **Setup** → **Video decoding** → **Processor only**. SheepWatch restarts, and the processor works harder. **Automatic** uses the graphics card and, when two or more cameras have video errors that don't clear in 10 s (or keep coming back), says so and offers to switch. The message goes away by itself. It never shows on a kiosk or locked screen. H.265 cameras need the graphics card, so Processor only is greyed out while you have any; set their sub stream to H.264 in the recorder instead. Camera health shows decode errors, reconnects and what decodes each picture.
 

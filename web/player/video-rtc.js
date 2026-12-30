@@ -1,8 +1,10 @@
 /*
  * video-rtc.js from go2rtc v1.11.0 (https://github.com/AlexxIT/go2rtc), unchanged below this notice except
- * the catch-up speeds at the end of updatePlayback (marked "SheepWatch").
+ * the import and the catch-up rule at the end of updatePlayback (marked "SheepWatch").
  * MIT License, Copyright (c) 2022 Alexey Khit. Full text: third-party/go2rtc-LICENSE.txt
  */
+import {catchUpRate, JUMP_SECONDS} from '../buffer.js'; // SheepWatch
+
 /**
  * VideoRTC v1.6.0 - Video player for go2rtc streaming application.
  *
@@ -907,14 +909,13 @@ class VideoMSE {
             return;
         }
 
-        // SheepWatch: stay 1 to 2 s behind live, catch up gently, and jump only when far behind.
-        if (gap > 6) {
+        // SheepWatch: when to catch up and when to jump is our own rule (buffer.js).
+        if (gap > JUMP_SECONDS) {
             video.playbackRate = 1;
             video.currentTime = Math.max(ranges.start(ranges.length - 1), end - 1.5);
-        } else if (gap > 2.5) {
-            video.playbackRate = 1.05;
-        } else if (gap < 1.5) {
-            video.playbackRate = 1;
+        } else {
+            const rate = catchUpRate(gap, video.playbackRate);
+            if (rate !== video.playbackRate) video.playbackRate = rate;
         }
     }
 }
