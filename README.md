@@ -45,6 +45,8 @@ First step, to prove it works with your recorder: **Setup** → open the recorde
 
 **Pictures smearing, freezing or flashing with many cameras?** **Setup** → **Video decoding** → **Processor only**. SheepWatch restarts, and the processor works harder. **Automatic** uses the graphics card and, when two or more cameras have video errors that don't clear in 10 s (or keep coming back), says so and offers to switch. The message goes away by itself. It never shows on a kiosk or locked screen. H.265 cameras need the graphics card, so Processor only is greyed out while you have any; set their sub stream to H.264 in the recorder instead. SheepWatch notices the change the next time each camera is on screen (**Show all** does them all at once). Camera health shows decode errors, reconnects and what decodes each picture.
 
+**Locking the PC:** when you lock Windows (Windows+L), SheepWatch stops the pictures so the monitors can go to sleep on Windows' own timer. Unlock and the same cameras come back.
+
 **Forgot the PIN?** Close SheepWatch, open `%APPDATA%\SheepWatch\config.json` in Notepad, delete the line that starts with `"pin":`, save, and open SheepWatch again.
 
 ## Volunteer guide (print this)

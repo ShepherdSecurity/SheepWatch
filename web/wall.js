@@ -5,6 +5,7 @@ import { applyArrangement, layoutOf, viewList } from './arrange.js';
 import { arrangeMode } from './arrange-mode.js';
 import { makeTile } from './tile.js';
 import { describeReading, health } from './health.js';
+import { pc } from './pc-lock.js';
 import { Rotation, SPEEDS, step, wrap } from './wall-logic.js';
 
 export function showWall(root, { cameras: all, views = [], viewId = null, perPage: allPerPage = 0, seconds: allSeconds = 15, url, kiosk = false, onSetup, onPrefs = () => {}, refused = new Set(), onRefused, arranger, sample = false }) {
@@ -247,10 +248,16 @@ export function showWall(root, { cameras: all, views = [], viewId = null, perPag
   const resized = () => { if (current) place(current); if (next) place(next); };
   window.addEventListener('keydown', keys);
   window.addEventListener('resize', resized);
+  // While Windows is locked no pages turn; each picture stops and restarts itself.
+  const unwatch = pc.onChange(locked => {
+    if (locked) { next?.stop(); next = null; }
+    rotation.hold(locked);
+  });
+  rotation.hold(pc.locked);
   reset();
 
   return function leave() {
-    gone = true; arranging?.stop(); arranging = null;
+    gone = true; unwatch(); arranging?.stop(); arranging = null;
     rotation.stop(); details?.close(); close(); current?.stop(); next?.stop();
     window.removeEventListener('keydown', keys);
     window.removeEventListener('resize', resized);

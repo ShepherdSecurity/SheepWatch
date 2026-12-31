@@ -18,7 +18,7 @@ export const wrap = (i, n) => (n ? ((i % n) + n) % n : 0);
 export class Rotation {
   constructor({ preload, show, timers = globalThis }) {
     Object.assign(this, { preload, show, timers });
-    this.pages = 1; this.index = 0; this.seconds = 15; this.playing = true; this.ids = [];
+    this.pages = 1; this.index = 0; this.seconds = 15; this.playing = true; this.held = false; this.ids = [];
   }
 
   set({ pages = this.pages, seconds = this.seconds, index = this.index, playing = this.playing }) {
@@ -33,6 +33,12 @@ export class Rotation {
     this.arm();
   }
 
+  /** Pages stay put while held, whatever else changes. Playing or paused stays as it was. */
+  hold(held) {
+    this.held = held;
+    this.arm();
+  }
+
   stop() {
     for (const id of this.ids) this.timers.clearTimeout(id);
     this.ids = [];
@@ -40,7 +46,7 @@ export class Rotation {
 
   arm() {
     this.stop();
-    if (!this.playing || this.pages < 2) return;
+    if (this.held || !this.playing || this.pages < 2) return;
     this.ids = [
       this.timers.setTimeout(() => this.preload(wrap(this.index + 1, this.pages)), (this.seconds - PRELOAD_SECONDS) * 1000),
       this.timers.setTimeout(() => this.go(1), this.seconds * 1000),

@@ -1,6 +1,6 @@
 // SheepWatch for Windows: the web page in web/, in its own window, with the video engine behind it.
 // It only shows cameras. It never records.
-import { app, BrowserWindow, dialog, ipcMain, net, powerSaveBlocker, protocol, safeStorage, session, Menu } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, net, powerMonitor, powerSaveBlocker, protocol, safeStorage, session, Menu } from 'electron';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, normalize, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -12,6 +12,7 @@ import { BRANDS } from './brands.js';
 import { PinGate } from './pin.js';
 import { applyDecoding, decodingOf, decodingFor, graphicsLine, driverVersions, Decoders } from './decoding.js';
 import { isKiosk, windowOptions, secondStart } from './kiosk.js';
+import { createPcLock } from './pc-lock.js';
 import { createUpdates, CHECK_EVERY } from './updates.js';
 import { saveResume, takeResume, dropResume } from './resume.js';
 
@@ -30,7 +31,6 @@ function start() {
   let resumeView = resumed;
   let kiosk = isKiosk(process.argv) || !!resumed?.kiosk;
   let win = null;
-  let awake = null;
   const configFile = join(app.getPath('userData'), 'config.json');
   const exe = app.isPackaged ? join(process.resourcesPath, 'go2rtc', 'go2rtc.exe') : join(here, '..', 'vendor', 'go2rtc', 'go2rtc.exe');
   const atStart = loadConfig(configFile).config;
@@ -54,6 +54,14 @@ function start() {
   const replayer = new Engine({ exe, dir: join(app.getPath('userData'), 'replay'), log });
   let replayTimer = null;
   const stopReplay = () => { clearTimeout(replayTimer); replayer.stop(); };
+  const pcLock = createPcLock({
+    blocker: powerSaveBlocker,
+    kiosk: () => kiosk,
+    tell: locked => {
+      if (locked) stopReplay();
+      if (win && !win.isDestroyed()) win.webContents.send('sw:pcLock', locked);
+    },
+  });
 
   recorders = new Recorders({ file: configFile, safeStorage, changed: async () => { if (engine.available) await engine.start(recorders.streams()); } });
 
@@ -98,7 +106,7 @@ function start() {
       event.preventDefault();
       win.webContents.send('sw:askPin');
     });
-    if (kiosk && awake === null) awake = powerSaveBlocker.start('prevent-display-sleep');
+    pcLock.hold();
   }
 
   function setKiosk(on) {
@@ -161,6 +169,7 @@ function start() {
       // Nothing about updates on a kiosk or locked screen: the notice waits in Setup, behind the PIN.
       updateDot: !kiosk && !pin() && !!updates.view().newer,
       locked: locked(),
+      pcLocked: pcLock.locked,
       autostart: autostart(),
       decodingNow,
       graphicsLog,
@@ -243,6 +252,10 @@ function start() {
     replayer.killLeftover();
     await recorders.preflight().catch(e => log(e.message));
     if (engine.available) await engine.start(recorders.streams()).catch(e => log(e.message));
+    powerMonitor.on('lock-screen', () => pcLock.lock());
+    powerMonitor.on('unlock-screen', () => pcLock.unlock());
+    // Started while already locked: there was no event for it.
+    if (powerMonitor.getSystemIdleState(1) === 'locked') pcLock.lock();
     open();
     updates.check();
     setInterval(() => updates.check(), CHECK_EVERY);

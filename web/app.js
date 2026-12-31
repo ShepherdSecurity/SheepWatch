@@ -4,6 +4,7 @@ import { showWall } from './wall.js';
 import { sampleCameras, troubleAdvice } from './wall-logic.js';
 import { el, field } from './dom.js';
 import { decoders, health } from './health.js';
+import { pc } from './pc-lock.js';
 
 const $ = id => document.getElementById(id);
 const host = window.sheepwatch; // Windows app; missing in a plain browser
@@ -30,6 +31,7 @@ async function start() {
   await host?.lock(); // leaving setup locks it again
   const state = host ? await host.state() : { kiosk: false, engine: { installed: true }, cameras: [] };
   kiosk = state.kiosk;
+  pc.set(state.pcLocked); // a window opened or reloaded while locked stays stopped
   viewId = state.viewId ?? null;
   dot(state);
   leave?.();
@@ -123,6 +125,8 @@ setInterval(() => trouble().catch(() => {}), 1000);
 
 // Closing the kiosk asks for the PIN.
 window.sheepwatchEvents?.onAskPin(() => askPin('PIN to close SheepWatch', 'Close SheepWatch', value => host.quit(value)));
+
+window.sheepwatchEvents?.onPcLock?.(locked => pc.set(locked));
 
 window.sheepwatchEvents?.onUpdate?.(async () => {
   dot(await host.state());
