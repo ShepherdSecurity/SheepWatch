@@ -1,9 +1,11 @@
 /*
  * video-rtc.js from go2rtc v1.11.0 (https://github.com/AlexxIT/go2rtc), unchanged below this notice except
- * the import and the catch-up rule at the end of updatePlayback (marked "SheepWatch").
+ * the two imports, the catch-up rule at the end of updatePlayback, and the clean-up of H.265 video as it
+ * arrives in onopen (all marked "SheepWatch").
  * MIT License, Copyright (c) 2022 Alexey Khit. Full text: third-party/go2rtc-LICENSE.txt
  */
 import {catchUpRate, JUMP_SECONDS} from '../buffer.js'; // SheepWatch
+import {blankExtras} from '../h265-extras.js'; // SheepWatch
 
 /**
  * VideoRTC v1.6.0 - Video player for go2rtc streaming application.
@@ -374,6 +376,7 @@ export class VideoRTC extends HTMLElement {
                     this.onmessage[mode](msg);
                 }
             } else if (this.ondata) {
+                if (/hvc1|hev1/.test(this.mseCodecs)) blankExtras(ev.data); // SheepWatch: h265-extras.js
                 this.ondata(ev.data);
             }
         });
