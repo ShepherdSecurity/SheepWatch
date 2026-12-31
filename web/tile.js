@@ -1,7 +1,7 @@
 // One camera picture: live video, or a drawn sample.
 import { el } from './dom.js';
 import { VideoRTC } from './player/video-rtc.js';
-import { FreezeWatch, Retry, whyNoPicture, isRefusal } from './wall-logic.js';
+import { FreezeWatch, Retry, whyNoPicture, isRefusal, learnCodec, playingCodec } from './wall-logic.js';
 import { holdUntilBuffered, ready } from './buffer.js';
 import { decoders, health, unmeasured } from './health.js';
 import { DropRuns } from './drop-runs.js';
@@ -35,10 +35,7 @@ class Video extends VideoRTC {
 }
 customElements.define('sw-video', Video);
 
-const codecOf = (p, camera) => {
-  const codecs = p?.mseCodecs ?? '';
-  return codecs.includes('hvc1') ? 'H265' : codecs.includes('avc1') ? 'H264' : camera.codec;
-};
+const codecOf = (p, camera) => playingCodec(p?.mseCodecs) ?? camera.codec;
 
 const canPlayH265 = !!window.MediaSource?.isTypeSupported('video/mp4; codecs="hvc1.1.6.L153.B0"');
 
@@ -172,6 +169,8 @@ export function makeTile(camera, { url, delay = 0, quality = 's', onPlaying, ref
           record.back(key, Date.now());
           still?.remove();
           still = null;
+          const codec = quality === 's' && learnCodec(camera, live?.node.mseCodecs);
+          if (codec) health.onCodec?.(camera.id, codec);
         }
         show(frozen);
         measure(record, key, live?.node, camera, frozen || refused.has(camera.recorderId),

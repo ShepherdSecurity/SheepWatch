@@ -94,6 +94,9 @@ if (host) setInterval(async () => {
   for (const [url, hardware] of list) decoders.set(url, hardware);
 }, 2000);
 
+// A camera changed in the recorder since it was added: keep what it plays now.
+health.onCodec = (id, codec) => host?.setCodec(id, codec).catch(() => {});
+
 // Each decode error goes in the app's log.
 health.onDecodeError = seen => host?.decodeError(seen).catch(() => {});
 

@@ -169,6 +169,7 @@ function start() {
     handle('sw:lock', () => { unlocked = false; }, { setup: false });
     handle('sw:quit', value => { if (pin()) gate.check(pin(), value); quitting = true; app.quit(); }, { setup: false });
     handle('sw:refused', id => recorders.markRefused(id), { setup: false });
+    handle('sw:setCodec', (id, codec) => recorders.setCodec(id, codec), { setup: false }); // seen on the live screen, kiosk too
     handle('sw:renameCamera', (id, text) => recorders.renameCamera(id, text));
     handle('sw:setLarger', (id, on) => recorders.setLarger(id, on));
     handle('sw:moveCamera', (id, to) => recorders.moveCamera(id, to));

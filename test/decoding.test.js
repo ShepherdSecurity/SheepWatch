@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { applyDecoding, decodingOf, decodingFor, graphicsLine, driverVersions, Decoders } from '../desktop/decoding.js';
@@ -10,7 +10,7 @@ import { createUpdates } from '../desktop/updates.js';
 import { headline } from '../web/update-text.js';
 import { Recorders } from '../desktop/recorders.js';
 import { Health, describeReading, report } from '../web/health.js';
-import { DecodeTrouble, FreezeWatch, Retry, troubleAdvice, whyNoPicture, H265_ADVICE } from '../web/wall-logic.js';
+import { DecodeTrouble, FreezeWatch, Retry, troubleAdvice, whyNoPicture, learnCodec, h265Cameras, H265_ADVICE } from '../web/wall-logic.js';
 
 test('only Processor only turns the graphics decoder off', () => {
   for (const [setting, on] of [['processor', true], ['graphics', false], ['auto', false]]) {
@@ -94,6 +94,40 @@ test('Processor only is refused with H.265 cameras and allowed with H.264 only',
   assert.equal(make('H264').setDecoding('processor'), true);
   assert.equal(decodingFor({ decoding: 'processor', cameras: cams('H265') }), 'auto'); // saved by an older version
   assert.equal(decodingFor({ decoding: 'processor', cameras: cams('H264') }), 'processor');
+});
+
+test('a camera added as H.265 that plays H.264 is saved as H.264, and Processor only is then allowed', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'sw-')), 'config.json');
+  saveConfig(file, { cameras: cams('H265'), recorders: [], views: [] });
+  let restarted = 0;
+  const open = () => new Recorders({ file, safeStorage: {}, changed: async () => restarted++ });
+  const r = open();
+  assert.throws(() => r.setDecoding('processor'), /H\.265/);
+  for (const cam of r.view().cameras) {
+    const codec = learnCodec(cam, 'video/mp4; codecs="avc1.640029"');
+    assert.equal(codec, 'H264');
+    assert.equal(r.setCodec(cam.id, codec), true);
+  }
+  const after = open(); // the app started again
+  assert.deepEqual(after.view().cameras.map(c => c.codec), ['H264', 'H264']);
+  assert.deepEqual(h265Cameras(after.view().cameras), []);
+  assert.equal(after.setDecoding('processor'), true);
+  assert.equal(decodingFor(after.load()), 'processor');
+  assert.equal(restarted, 0); // the pictures keep running
+});
+
+test('nothing is saved when the codec is the same, unknown, or for no camera', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'sw-')), 'config.json');
+  saveConfig(file, { cameras: cams('H264'), recorders: [], views: [] });
+  const r = new Recorders({ file, safeStorage: {} });
+  const before = statSync(file, { bigint: true }).mtimeNs;
+  const cam = { id: 'a', codec: 'H264' };
+  for (const codecs of ['video/mp4; codecs="avc1.640029"', '', undefined, 'video/mp4; codecs="vp09.00.10.08"']) assert.equal(learnCodec(cam, codecs), null, codecs);
+  assert.equal(cam.codec, 'H264');
+  assert.equal(learnCodec(cam, 'video/mp4; codecs="hvc1.1.6.L153.B0"'), 'H265');
+  assert.equal(learnCodec(cam, 'video/mp4; codecs="hvc1.1.6.L153.B0"'), null); // told once
+  for (const [id, codec] of [['a', 'H264'], ['a', 'VP9'], ['a', undefined], ['zz', 'H265']]) assert.equal(r.setCodec(id, codec), false);
+  assert.equal(statSync(file, { bigint: true }).mtimeNs, before);
 });
 
 test('the log says what the graphics are and why decoding failed, with no names, addresses or passwords', () => {
@@ -197,4 +231,14 @@ test('the media log tells which videos are on the graphics card', () => {
   d.take('Media.playerEventsAdded', { playerId: '1', events: [event({ event: 'kWebMediaPlayerDestroyed' })] });
   d.take('Page.loadEventFired', {});
   assert.deepEqual(d.list(), [['blob:b', false]]);
+});
+
+test('a backup keeps the codec learned for a camera added by address', async () => {
+  const r = new Recorders({ file: join(mkdtempSync(join(tmpdir(), 'sw-')), 'config.json'), safeStorage: {} });
+  const address = 'rtsp://192.0.2.1:554/a';
+  await r.importData({ sheepwatch: 1, recorders: [{ id: 'r', kind: 'address' }], views: [], cameras: [
+    { id: 'a', recorderId: 'r', full: address, small: address, codec: 'H265' },
+    { id: 'b', recorderId: 'r', full: address, small: address, codec: 'junk' },
+  ] });
+  assert.deepEqual(r.load().cameras.map(c => c.codec), ['H265', undefined]);
 });
