@@ -144,7 +144,19 @@ export class DecodeTrouble {
 export const H265_ADVICE = "The graphics card had trouble with H.265. Setting these cameras' sub stream to H.264 in the recorder usually fixes this. Recording isn't affected.";
 export const H265_NO_PROCESSOR = "These cameras use H.265, which needs the graphics card. Set their sub stream to H.264 in the recorder to use the processor.";
 
-/** Cameras whose small picture is H.265: what was last seen playing, else what the recorder said. */
+/** The codec the engine said it is sending, or undefined when it hasn't said. */
+export const playingCodec = (codecs = '') => (/hvc1|hev1/.test(codecs) ? 'H265' : codecs.includes('avc1') ? 'H264' : undefined);
+
+/** A recorder can be changed after a camera was added. Takes the codec its small picture really plays.
+ *  @returns the new codec when it changed and should be saved, else null */
+export function learnCodec(camera, codecs) {
+  const codec = playingCodec(codecs);
+  if (!codec || codec === camera.codec) return null;
+  camera.codec = codec;
+  return codec;
+}
+
+/** Cameras whose small picture is H.265: what was last seen playing, else what is saved. */
 export const h265Cameras = (cameras, seen = () => undefined) => cameras.filter(c => (seen(c) || c.codec) === 'H265');
 
 /** What the message says, or null when there's nothing to say.

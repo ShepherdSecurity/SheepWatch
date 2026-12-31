@@ -9,7 +9,7 @@ const MAX_FPS = 120; // more than any camera sends, so a bigger rise is a wrong 
 export const decoders = new Map();
 
 export class Health {
-  constructor() { this.records = new Map(); this.trouble = new DecodeTrouble(); this.onDecodeError = null; this.live = new Set(); }
+  constructor() { this.records = new Map(); this.trouble = new DecodeTrouble(); this.onDecodeError = null; this.onCodec = null; this.live = new Set(); }
 
   record(key) {
     let r = this.records.get(key);

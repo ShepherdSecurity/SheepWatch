@@ -89,6 +89,17 @@ export class Recorders {
     saveConfig(this.file, config);
   }
 
+  /** What a camera's small picture was seen playing. Returns true when that changed what was saved. */
+  setCodec(cameraId, codec) {
+    if (codec !== 'H264' && codec !== 'H265') return false;
+    const config = this.load();
+    const cam = config.cameras.find(c => c.id === cameraId);
+    if (!cam || cam.codec === codec) return false;
+    cam.codec = codec;
+    saveConfig(this.file, config);
+    return true;
+  }
+
   /** Puts a camera at a new place in the order. */
   moveCamera(cameraId, to) {
     const config = this.load();
@@ -172,7 +183,7 @@ export class Recorders {
       const r = recorders.find(x => x.id === c?.recorderId);
       if (!safeId(c?.id) || !r) throw new Error('The backup file is damaged.');
       const cam = { id: c.id, recorderId: r.id, name: name(c.name, 'Camera'), big: !!c.big };
-      if (r.kind !== 'recorder') return { ...cam, full: cleanAddress(c.full).address, small: cleanAddress(c.small).address };
+      if (r.kind !== 'recorder') return { ...cam, ...(['H264', 'H265'].includes(c.codec) && { codec: c.codec }), full: cleanAddress(c.full).address, small: cleanAddress(c.small).address };
       const channel = Number(c.channel);
       if (!Number.isInteger(channel) || channel < 1 || channel > 999) throw new Error('The backup file is damaged.');
       const brand = brandById(r.brand);
