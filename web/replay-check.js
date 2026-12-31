@@ -2,6 +2,7 @@
 // recorder's replay address is proven before the replay screen is built on it.
 import { el } from './dom.js';
 import './tile.js'; // the video player element
+import { pc } from './pc-lock.js';
 
 export const clockText = seconds => new Date(seconds * 1000).toLocaleString('en-US', { hourCycle: 'h23', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
@@ -26,11 +27,12 @@ export async function showReplayCheck(host, camera, back) {
   const report = el('textarea', { readOnly: true, rows: 6, 'aria-label': 'Result' });
   const result = { back, begin: found.begin, codec: found.codec, first: null };
   const write = () => { report.value = replayReport(result); };
-  let over = false;
+  let over = false, unwatch = () => {};
   // The player starts a finished clip again by itself, so it's taken down when the stretch is done.
   const end = message => {
     if (over) return;
     over = true;
+    unwatch();
     clearInterval(timer);
     video.endHold?.();
     clearTimeout(video.reconnectTID);
@@ -60,5 +62,8 @@ export async function showReplayCheck(host, camera, back) {
   document.body.append(box);
   write();
   box.showModal();
-  video.src = found.ws;
+  const stopped = 'Stopped: the PC was locked.';
+  unwatch = pc.onChange(locked => { if (locked) end(stopped); });
+  if (pc.locked) end(stopped);
+  else video.src = found.ws;
 }

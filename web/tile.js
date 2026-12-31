@@ -5,6 +5,7 @@ import { FreezeWatch, Retry, whyNoPicture, isRefusal, learnCodec, playingCodec }
 import { holdUntilBuffered, ready } from './buffer.js';
 import { decoders, health, unmeasured } from './health.js';
 import { DropRuns } from './drop-runs.js';
+import { pc } from './pc-lock.js';
 
 class Video extends VideoRTC {
   onopen() {
@@ -95,7 +96,7 @@ export function makeTile(camera, { url, delay = 0, quality = 's', onPlaying, ref
   const cover = el('div', { class: 'cover', hidden: true });
   const node = el('div', { class: 'tile' }, picture, cover, el('div', { class: 'name' }, camera.name));
   let live = null, watch = null, dead = false, seen = false;
-  let timer = null, starter = null, stopRetry = () => {};
+  let timer = null, starter = null, stopRetry = () => {}, unwatch = () => {};
   const key = `${camera.id}${quality}`;
   const record = measured ? health : unmeasured;
 
@@ -128,7 +129,7 @@ export function makeTile(camera, { url, delay = 0, quality = 's', onPlaying, ref
       keep();
       drop();
       picture.replaceChildren(...(still ? [still] : []));
-      if (refused.has(camera.recorderId)) return;
+      if (pc.locked || refused.has(camera.recorderId)) return;
       const address = await url(quality);
       if (dead || mine !== attempt) return;
       error = '';
@@ -161,6 +162,7 @@ export function makeTile(camera, { url, delay = 0, quality = 's', onPlaying, ref
       watch = new FreezeWatch(Date.now());
       connect();
       timer = setInterval(() => {
+        if (pc.locked) return; // no retrying, freezing or health counting until unlock
         const position = live?.node.video?.currentTime ?? 0;
         if (position > 0 && !seen) { seen = true; onPlaying?.(); }
         const { frozen, reconnect } = watch.check(position, Date.now());
@@ -182,6 +184,24 @@ export function makeTile(camera, { url, delay = 0, quality = 's', onPlaying, ref
       }, 500);
     }, delay);
     stopRetry = () => clearTimeout(pending);
+    // Locked: nothing plays, and the last picture waits greyed. Unlocked: the same camera connects again.
+    unwatch = pc.onChange(locked => {
+      clearTimeout(pending);
+      pending = null;
+      attempt++; // a connection still being asked for is dropped
+      if (locked) {
+        keep();
+        drop();
+        picture.replaceChildren(...(still ? [still] : []));
+        record.end(key, Date.now());
+        show(false);
+      } else if (watch) { // not started yet: the first connect is still to come
+        watch = new FreezeWatch(Date.now());
+        retry.tries = 0;
+        show(false);
+        pending = setTimeout(connect, delay);
+      }
+    });
   }
-  return { node, camera, key, stop() { dead = true; record.end(key, Date.now()); clearTimeout(starter); clearInterval(timer); stopRetry(); live?.stop(); node.remove(); } };
+  return { node, camera, key, stop() { dead = true; unwatch(); record.end(key, Date.now()); clearTimeout(starter); clearInterval(timer); stopRetry(); live?.stop(); node.remove(); } };
 }
