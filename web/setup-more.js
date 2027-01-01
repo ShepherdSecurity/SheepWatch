@@ -85,6 +85,11 @@ export function more(state, host, { act, say, draw }) {
     warning,
     el('p', {}, h265.length ? `${H265_NO_PROCESSOR} ${h265.map(c => c.name).join(', ')}` : 'If pictures smear, freeze or flash with many cameras, try Processor only. It makes the processor work harder.'), decoding);
 
+  const boxes = el('input', { type: 'checkbox', checked: state.motionBoxes, onchange: e => host.setMotionBoxes(e.target.checked).then(() => say('Saved.'), err => say(err.message)) });
+  const motion = el('div', { class: 'card' }, el('h2', {}, 'Movement'),
+    el('label', { class: 'tick' }, boxes, ' Red boxes around movement'),
+    el('p', {}, 'Shows where the recorder says something is moving. For now: cameras sending H.265 from an Alibi Vigilant / Uniview recorder. Right-click a camera to see whether it sends them.'));
+
   const backup = el('div', { class: 'card' }, el('h2', {}, 'Back up or move to another PC'),
     el('p', {}, 'Passwords are never in the file. After importing, type each recorder’s password again.'),
     button('Export settings', async () => { if (await host.export()) say('Saved the settings file.'); }),
@@ -96,5 +101,5 @@ export function more(state, host, { act, say, draw }) {
       await draw();
     }, { class: 'quiet' }));
 
-  return [state.cameras.length ? order : null, state.cameras.length ? views : null, state.cameras.length ? condition : null, video, locking, backup].filter(Boolean);
+  return [state.cameras.length ? order : null, state.cameras.length ? views : null, state.cameras.length ? condition : null, state.cameras.length ? motion : null, video, locking, backup].filter(Boolean);
 }

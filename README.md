@@ -28,6 +28,10 @@ Anything else (UniFi Protect, Hanwha, Digital Watchdog, single cameras) goes und
 
 **Arrange** on the bottom bar: drag a camera onto another and they trade places. Drag it onto ◀ or ▶ to send it to another page. **Larger** (on the picture, or right-click) gives that spot double size. Keyboard: arrows pick a camera, Enter grabs and drops it. **Done** saves, **Cancel** puts it back. Each view remembers its own arrangement.
 
+## Movement
+
+A red box shows on the live picture where the recorder says something is moving, on the grid and on the big picture. It can't tell a person from a car, a dog, snow or a moving branch. For now it works with cameras sending **H.265** from an Alibi Vigilant / Uniview recorder; H.264 cameras get no boxes yet. Right-click a camera: **Motion boxes** says Yes, Needs H.265, or that the camera doesn't send them. **Setup** → **Red boxes around movement** turns them off.
+
 ## Replay (being built)
 
 First step, to prove it works with your recorder: **Setup** → open the recorder → pick a camera → **Check replay**. It plays a short stretch of the recording and gives a result you can copy. Alibi Vigilant / Uniview only for now.

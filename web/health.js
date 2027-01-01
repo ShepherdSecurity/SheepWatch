@@ -31,6 +31,9 @@ export class Health {
 
   stop(key, now) { this.record(key).stops.push(now); }
 
+  /** This picture's stream sends the recorder's motion grid. */
+  motion(key) { this.record(key).motion = true; }
+
   /** A connection given up on. @param why 'decode error', 'connection closed', 'no movement'… */
   lost(key, why, now, { codec, error } = {}) {
     this.record(key).lost.push([now, why]);
@@ -96,7 +99,10 @@ export class Health {
     const drops = r.drops.filter(([t]) => t > from);
     const gaps = r.arrivals.filter(([t]) => t > from).flatMap(([, list]) => list).sort((a, b) => a - b);
     const at = share => gaps[Math.floor((gaps.length - 1) * share)];
+    // The big picture can use the small stream's boxes.
+    const small = this.records.get(`${key.slice(0, -1)}s`);
     return {
+      motion: !!(r.motion && r.codec !== 'H264') || !!(small?.motion && small.codec !== 'H264'),
       decoder: r.decoder, decodeErrors: reasons.get('decode error') ?? 0, reconnects: lost.length,
       reasons: [...reasons].map(([why, n]) => `${why} ${n}`).join(', '),
       codec: r.codec, width: r.width, height: r.height, fps: r.fps, kbps: r.kbps, behind: r.behind, frozen: r.frozen, at: r.at,
@@ -113,7 +119,7 @@ export class Health {
 export const health = new Health();
 
 /** For a second player of a picture that's already being measured: it writes nothing down. */
-export const unmeasured = { begin() {}, data() {}, stop() {}, lost() {}, sample() {}, back() {}, end() {} };
+export const unmeasured = { begin() {}, data() {}, stop() {}, motion() {}, lost() {}, sample() {}, back() {}, end() {} };
 
 const show = (n, digits = 0) => (Number.isFinite(n) ? n.toFixed(digits) : '?');
 
@@ -122,6 +128,7 @@ export function describeReading(r) {
   return [
     ['Picture', r.frozen ? 'No picture right now' : 'Live'],
     ['Codec', r.codec || '?'],
+    ['Motion boxes', r.motion ? 'Yes' : r.codec === 'H264' ? 'Needs H.265' : "This camera doesn't send them"],
     ['Size', r.width ? `${r.width} x ${r.height}` : '?'],
     ['Frames per second', show(r.fps)],
     ['Data rate', Number.isFinite(r.kbps) ? `${show(r.kbps)} kbit/s` : '?'],

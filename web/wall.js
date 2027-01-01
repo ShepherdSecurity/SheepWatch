@@ -8,7 +8,7 @@ import { describeReading, health } from './health.js';
 import { pc } from './pc-lock.js';
 import { Rotation, SPEEDS, step, wrap } from './wall-logic.js';
 
-export function showWall(root, { cameras: all, views = [], viewId = null, perPage: allPerPage = 0, seconds: allSeconds = 15, url, kiosk = false, onSetup, onPrefs = () => {}, refused = new Set(), onRefused, arranger, sample = false }) {
+export function showWall(root, { cameras: all, views = [], viewId = null, perPage: allPerPage = 0, seconds: allSeconds = 15, url, kiosk = false, onSetup, onPrefs = () => {}, refused = new Set(), onRefused, arranger, sample = false, motionBoxes = true }) {
   const saved = { perPage: allPerPage, seconds: allSeconds }; // "All cameras"
   let view = views.find(v => v.id === viewId) ?? null;
   let cameras = viewList(all, view);
@@ -19,7 +19,7 @@ export function showWall(root, { cameras: all, views = [], viewId = null, perPag
   root.replaceChildren(stage, bar, big, sample ? el('div', { class: 'sample-mark' }, 'Sample') : null);
   let pages = [], current = null, next = null, opened = null, arranging = null, gone = false;
 
-  const tile = (c, i) => makeTile(c, { url: q => url(c, q), delay: i * 60, refused, onRefused, covered: () => !!opened });
+  const tile = (c, i) => makeTile(c, { url: q => url(c, q), delay: i * 60, refused, onRefused, motionBoxes, covered: () => !!opened });
 
   function layer(index) {
     const list = pages[index] ?? [];
@@ -188,8 +188,8 @@ export function showWall(root, { cameras: all, views = [], viewId = null, perPag
     close();
     const camera = cameras[wrap(i, cameras.length)];
     // The grid's player already writes this picture's health record; a second writer would mix up their totals.
-    const small = makeTile(camera, { url: q => url(camera, q), refused, onRefused, measured: false });
-    const full = makeTile(camera, { url: q => url(camera, q), refused, onRefused, quality: 'f', onPlaying: () => full.node.classList.add('ready') });
+    const small = makeTile(camera, { url: q => url(camera, q), refused, onRefused, measured: false, motionBoxes });
+    const full = makeTile(camera, { url: q => url(camera, q), refused, onRefused, quality: 'f', motionBoxes, motionFallback: () => small.motion(), onPlaying: () => full.node.classList.add('ready') });
     full.node.classList.add('full');
     big.append(small.node, full.node);
     big.hidden = false;
