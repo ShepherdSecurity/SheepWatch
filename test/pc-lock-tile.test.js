@@ -108,3 +108,32 @@ test('a lock while the address is still being asked for connects nothing', async
   await flush();
   assert.equal(connected.size, 0);
 });
+
+test('boxes come from a live picture only, and switched off draws nothing', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+  const drawn = [];
+  document.createElementNS = (_, tag) => Object.assign(new Node(tag), { setAttribute() {} });
+  const unit = Uint8Array.from([0x15, 0x01, 0x94, 0, 22, 0, 18, 0x8c, 1, 1, 0x8c, ...new Uint8Array(396).fill(1)]);
+  for (const motionBoxes of [true, false]) {
+    const tile = makeTile(camera(`m${motionBoxes}`), { url: async () => 'ws://x/m', motionBoxes });
+    t.after(() => tile.stop());
+    await run(t, 500);
+    const [p] = [...connected].slice(-1);
+    p.onmotion(unit, 1.5);
+    p.onmotion(unit, 1.9);
+    p.video.currentTime = 1.5;
+    await run(t, 500);
+    assert.equal(cover(tile).hidden, true);
+    p.video.currentTime = 1.6;
+    t.mock.timers.tick(50);
+    assert.ok(tile.motion(), 'live');
+    const picture = tile.node.children[0];
+    drawn.push(picture.children.some(c => c.tag === 'svg'));
+    pc.set(true);
+    assert.equal(tile.motion(), null);
+    assert.equal(picture.children.some(c => c.tag === 'svg'), false);
+    pc.set(false);
+    tile.stop();
+  }
+  assert.deepEqual(drawn, [true, false]);
+});

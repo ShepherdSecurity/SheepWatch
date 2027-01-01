@@ -2,7 +2,7 @@
 import { copyFileSync, mkdirSync, readFileSync, renameSync, writeFileSync, openSync, fsyncSync, closeSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-export const DEFAULTS = Object.freeze({ version: 1, recorders: [], cameras: [], views: [], perPage: 0, seconds: 15, viewId: null, pin: null, decoding: 'auto' });
+export const DEFAULTS = Object.freeze({ version: 1, recorders: [], cameras: [], views: [], perPage: 0, seconds: 15, viewId: null, pin: null, decoding: 'auto', motionBoxes: true });
 
 function read(file) {
   const data = JSON.parse(readFileSync(file, 'utf8'));

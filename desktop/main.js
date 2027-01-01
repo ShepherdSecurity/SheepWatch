@@ -204,6 +204,7 @@ function start() {
       // A moment for the answer to reach the page.
       setTimeout(() => { quitting = true; app.relaunch(); app.quit(); }, 200);
     });
+    handle('sw:setMotionBoxes', on => recorders.setMotionBoxes(on));
     handle('sw:decodeError', ({ id, codec, error } = {}) => {
       const number = loadConfig(configFile).config.cameras.findIndex(c => c.id === id) + 1;
       // "cam #", because a camera's own name may be "Camera 3" and names are taken out of the log.

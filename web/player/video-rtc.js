@@ -376,7 +376,7 @@ export class VideoRTC extends HTMLElement {
                     this.onmessage[mode](msg);
                 }
             } else if (this.ondata) {
-                if (/hvc1|hev1/.test(this.mseCodecs)) blankExtras(ev.data); // SheepWatch: h265-extras.js
+                if (/hvc1|hev1/.test(this.mseCodecs)) blankExtras(ev.data, this.onmotion); // SheepWatch: h265-extras.js
                 this.ondata(ev.data);
             }
         });

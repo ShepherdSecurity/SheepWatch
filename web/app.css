@@ -27,6 +27,8 @@ button:disabled { opacity: .5; }
 .tile.below .picture { bottom: max(20px, 2.8vh); height: auto; }
 .name { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 .4em; font-size: clamp(14px, 1.9vh, 40px); line-height: max(20px, 2.8vh); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 0 4px #000, 0 0 4px #000; }
 .cover { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: .5em; background: var(--dark); color: var(--cream); font-size: clamp(12px, 1.8vh, 36px); }
+.motion { pointer-events: none; }
+.motion rect { fill: none; stroke: var(--red); stroke-width: 3px; vector-effect: non-scaling-stroke; }
 .picture .last-frame { z-index: 1; filter: grayscale(1) brightness(.6); }
 .cover { z-index: 2; }
 .cover.over { background: rgba(9, 34, 38, .25); text-shadow: 0 0 4px #000, 0 0 4px #000; }

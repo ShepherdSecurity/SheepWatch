@@ -70,6 +70,7 @@ export class Recorders {
       seconds: c.seconds,
       pinSet: !!c.pin,
       decoding: decodingFor(c),
+      motionBoxes: c.motionBoxes !== false,
     };
   }
 
@@ -155,6 +156,12 @@ export class Recorders {
     return true;
   }
 
+  setMotionBoxes(on) {
+    const config = this.load();
+    config.motionBoxes = !!on;
+    saveConfig(this.file, config);
+  }
+
   /** An empty PIN turns it off. */
   setPin(pin) {
     const config = this.load();
@@ -165,7 +172,7 @@ export class Recorders {
   /** Settings for another PC. Never passwords, sealed or not, and not the PIN. */
   exportData() {
     const c = this.load();
-    return { sheepwatch: 1, recorders: c.recorders.map(({ sealed, needsPassword, ...r }) => r), cameras: c.cameras, views: c.views, viewId: c.viewId, perPage: c.perPage, seconds: c.seconds };
+    return { sheepwatch: 1, recorders: c.recorders.map(({ sealed, needsPassword, ...r }) => r), cameras: c.cameras, views: c.views, viewId: c.viewId, perPage: c.perPage, seconds: c.seconds, motionBoxes: c.motionBoxes !== false };
   }
 
   /** Replaces the cameras and views with a backup's. The file isn't trusted: every address is checked again. */
@@ -198,7 +205,7 @@ export class Recorders {
         return view;
       });
     const config = this.load();
-    Object.assign(config, { recorders, cameras, views, viewId: views.some(v => v.id === data.viewId) ? data.viewId : null, perPage: count(data.perPage), seconds: speed(data.seconds) });
+    Object.assign(config, { recorders, cameras, views, viewId: views.some(v => v.id === data.viewId) ? data.viewId : null, perPage: count(data.perPage), seconds: speed(data.seconds), motionBoxes: data.motionBoxes !== false });
     await this.save(config);
     return cameras.length;
   }

@@ -6,6 +6,7 @@ import { holdUntilBuffered, ready } from './buffer.js';
 import { decoders, health, unmeasured } from './health.js';
 import { DropRuns } from './drop-runs.js';
 import { pc } from './pc-lock.js';
+import { Motion, boxLayer, onTick, readGrid } from './motion.js';
 
 class Video extends VideoRTC {
   onopen() {
@@ -46,11 +47,18 @@ function player(url, { onrefused, onlost, onwhy }, key, health) {
   health.begin(key);
   p.onstall = () => health.stop(key, Date.now());
   p.ondatasize = bytes => { p.hadData = true; health.data(key, bytes, Date.now()); };
+  const moves = new Motion();
+  p.onmotion = (unit, time) => {
+    const cells = readGrid(unit);
+    if (!cells) return;
+    moves.add(time, cells);
+    health.motion(key);
+  };
   p.mode = 'mse';
   p.media = 'video';
   p.background = true;
   p.RECONNECT_TIMEOUT = 5000;
-  return { node: p, start: () => { p.src = url; }, stop: () => { p.onlost = () => {}; p.endHold?.(); clearTimeout(p.reconnectTID); if (p.video) p.ondisconnect(); p.remove(); } };
+  return { node: p, moves, start: () => { p.src = url; }, stop: () => { p.onlost = () => {}; p.endHold?.(); p.boxes?.remove(); clearTimeout(p.reconnectTID); if (p.video) p.ondisconnect(); p.remove(); } };
 }
 
 /** Writes down what one player is showing right now. */
@@ -90,13 +98,16 @@ function drawSample(canvas, n, t) {
  * @param opts.delay ms before connecting, so a full page doesn't hit the recorder at once
  * @param opts.measured false for a second player of a picture that's already being measured
  * @param opts.covered () => true while something lies over this picture
+ * @param opts.motionBoxes whether to draw red boxes around movement
+ * @param opts.motionFallback () => grid to use while this stream has sent none of its own
  */
-export function makeTile(camera, { url, delay = 0, quality = 's', onPlaying, refused = new Set(), onRefused, measured = true, covered = () => false } = {}) {
+export function makeTile(camera, { url, delay = 0, quality = 's', onPlaying, refused = new Set(), onRefused, measured = true, covered = () => false, motionBoxes = true, motionFallback } = {}) {
   const picture = el('div', { class: 'picture' });
   const cover = el('div', { class: 'cover', hidden: true });
   const node = el('div', { class: 'tile' }, picture, cover, el('div', { class: 'name' }, camera.name));
   let live = null, watch = null, dead = false, seen = false;
-  let timer = null, starter = null, stopRetry = () => {}, unwatch = () => {};
+  let timer = null, starter = null, stopRetry = () => {}, unwatch = () => {}, unticked = () => {};
+  let moving = () => null; // the motion grid for what's on screen
   const key = `${camera.id}${quality}`;
   const record = measured ? health : unmeasured;
 
@@ -122,6 +133,17 @@ export function makeTile(camera, { url, delay = 0, quality = 's', onPlaying, ref
       else if (frozen) cover.textContent = whyNoPicture(camera, canPlayH265, { quality, error, hadData: hadData || !!live?.node.hadData });
       else if (still) cover.textContent = 'Reconnecting';
     };
+    // Only a picture that is live: no cover over it and no old frame.
+    const isLive = () => !!live?.node.video && cover.hidden && !still && !pc.locked;
+    moving = () => (isLive() ? live.moves.current(live.node.video.currentTime, Date.now()) : null);
+    if (motionBoxes) {
+      unticked = onTick(() => {
+        if (!live?.node.video) return;
+        const own = moving();
+        const grid = own ?? (isLive() && !live.moves.seen ? motionFallback?.() ?? null : null);
+        if (grid || live.node.boxes) (live.node.boxes ??= boxLayer(picture, live.node.video)).draw(grid);
+      });
+    }
     const connect = async () => {
       clearTimeout(pending);
       pending = null;
@@ -203,5 +225,5 @@ export function makeTile(camera, { url, delay = 0, quality = 's', onPlaying, ref
       }
     });
   }
-  return { node, camera, key, stop() { dead = true; unwatch(); record.end(key, Date.now()); clearTimeout(starter); clearInterval(timer); stopRetry(); live?.stop(); node.remove(); } };
+  return { node, camera, key, motion: () => moving(), stop() { dead = true; unticked(); unwatch(); record.end(key, Date.now()); clearTimeout(starter); clearInterval(timer); stopRetry(); live?.stop(); node.remove(); } };
 }
