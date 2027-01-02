@@ -52,7 +52,7 @@ await page.evaluate(async () => {
   const { showWall } = await import('./wall.js');
   for (const id of ['empty', 'setup', 'wall']) document.getElementById(id).hidden = id !== 'wall';
   const cameras = [1, 2].map(n => ({ id: `c${n}`, name: `Camera ${n}`, codec: 'H264', big: false, recorderId: 'r' }));
-  showWall(document.getElementById('wall'), { cameras, url: async (c, q) => `ws://127.0.0.1:1/api/ws?src=${c.id}${q}` });
+  showWall(document.getElementById('wall'), { cameras, saveMotion: async (id, text) => { window.saved = { id, text }; }, url: async (c, q) => `ws://127.0.0.1:1/api/ws?src=${c.id}${q}` });
   // Movement in the top left and bottom right corners, 5 times a second.
   const unit = new Uint8Array(407);
   unit.set([0x15, 0x01, 0x94, 0, 22, 0, 18, 0x8c, 1, 1, 0x8c]);
@@ -78,6 +78,16 @@ await page.mouse.click(a.x + 3, a.y + 3);
 await page.locator('.big .full.ready .motion rect').first().waitFor({ state: 'attached', timeout: 20000 });
 await page.screenshot({ path: join(out, 'motion-big.png') });
 await page.keyboard.press('Escape');
+// Details can save the camera's grids.
+await page.locator('.stage .tile').first().click({ button: 'right' });
+await page.getByRole('button', { name: 'Save motion report' }).click();
+await page.getByText('Saved', { exact: true }).waitFor();
+const saved = await page.evaluate(() => window.saved);
+assert.equal(saved.id, 'c1');
+assert.match(saved.text, /\tx0-1 y0-1/);
+assert.doesNotMatch(saved.text, /Camera 1|127\.0\.0\.1/);
+await page.screenshot({ path: join(out, 'motion-report.png') });
+await page.getByRole('button', { name: 'Close' }).click();
 await page.evaluate(() => clearInterval(window.grids));
 await page.waitForTimeout(1200);
 assert.equal(await page.locator('.motion rect').count(), 0, 'gone without new grids');

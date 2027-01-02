@@ -30,7 +30,7 @@ Anything else (UniFi Protect, Hanwha, Digital Watchdog, single cameras) goes und
 
 ## Movement
 
-A red box shows on the live picture where the recorder says something is moving, on the grid and on the big picture. It can't tell a person from a car, a dog, snow or a moving branch. For now it works with cameras sending **H.265** from an Alibi Vigilant / Uniview recorder; H.264 cameras get no boxes yet. Right-click a camera: **Motion boxes** says Yes, Needs H.265, or that the camera doesn't send them. **Setup** → **Red boxes around movement** turns them off.
+A red box shows on the live picture where the recorder says something is moving, on the grid and on the big picture. It can't tell a person from a car, a dog, snow or a moving branch. A flash that doesn't carry on (night-vision grain, a change of light) gets no box. If boxes show on a still picture, right-click it → **Save motion report**; it's saved in `%APPDATA%\SheepWatch\motion-reports` (the newest 20, camera number only). For now it works with cameras sending **H.265** from an Alibi Vigilant / Uniview recorder; H.264 cameras get no boxes yet. Right-click a camera: **Motion boxes** says Yes, Needs H.265, or that the camera doesn't send them. **Setup** → **Red boxes around movement** turns them off.
 
 ## Replay (being built)
 

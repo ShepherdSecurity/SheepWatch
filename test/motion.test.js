@@ -76,6 +76,7 @@ test('a grid shows when the picture 0.2 s before it is on screen, and is gone af
 test('a picture that stops moving loses its boxes', () => {
   const m = new Motion(), cells = grid([1, 1]);
   m.add(10, cells);
+  m.add(10.2, grid([1, 1]));
   assert.equal(m.current(9.9, 1000), cells);
   assert.equal(m.current(9.9, 1400), cells);
   assert.equal(m.current(9.9, 1600), null);

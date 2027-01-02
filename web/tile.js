@@ -6,7 +6,7 @@ import { holdUntilBuffered, ready } from './buffer.js';
 import { decoders, health, unmeasured } from './health.js';
 import { DropRuns } from './drop-runs.js';
 import { pc } from './pc-lock.js';
-import { Motion, boxLayer, onTick, readGrid } from './motion.js';
+import { Motion, boxLayer, history, onTick, readGrid } from './motion.js';
 
 class Video extends VideoRTC {
   onopen() {
@@ -41,7 +41,7 @@ const codecOf = (p, camera) => playingCodec(p?.mseCodecs) ?? camera.codec;
 
 const canPlayH265 = !!window.MediaSource?.isTypeSupported('video/mp4; codecs="hvc1.1.6.L153.B0"');
 
-function player(url, { onrefused, onlost, onwhy }, key, health) {
+function player(url, { onrefused, onlost, onwhy }, key, health, kept) {
   const p = new Video();
   Object.assign(p, { onrefused, onwhy, onlost: why => onlost(why, p) });
   health.begin(key);
@@ -52,6 +52,7 @@ function player(url, { onrefused, onlost, onwhy }, key, health) {
     const cells = readGrid(unit);
     if (!cells) return;
     moves.add(time, cells);
+    kept?.add(Date.now(), cells, moves); // whether or not boxes are on
     health.motion(key);
   };
   p.mode = 'mse';
@@ -175,7 +176,7 @@ export function makeTile(camera, { url, delay = 0, quality = 's', onPlaying, ref
           show(watch.frozen);
           pending = setTimeout(connect, retry.next());
         },
-      }, key, record);
+      }, key, record, measured ? history(key) : null); // one player of each picture writes it down
       watch.restarted(Date.now());
       picture.prepend(live.node); // under the old frame until it moves
       live.start();

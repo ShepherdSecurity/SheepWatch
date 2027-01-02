@@ -5,10 +5,11 @@ import { applyArrangement, layoutOf, viewList } from './arrange.js';
 import { arrangeMode } from './arrange-mode.js';
 import { makeTile } from './tile.js';
 import { describeReading, health } from './health.js';
+import { motionText } from './motion.js';
 import { pc } from './pc-lock.js';
 import { Rotation, SPEEDS, step, wrap } from './wall-logic.js';
 
-export function showWall(root, { cameras: all, views = [], viewId = null, perPage: allPerPage = 0, seconds: allSeconds = 15, url, kiosk = false, onSetup, onPrefs = () => {}, refused = new Set(), onRefused, arranger, sample = false, motionBoxes = true }) {
+export function showWall(root, { cameras: all, views = [], viewId = null, perPage: allPerPage = 0, seconds: allSeconds = 15, url, kiosk = false, onSetup, onPrefs = () => {}, refused = new Set(), onRefused, arranger, sample = false, motionBoxes = true, saveMotion }) {
   const saved = { perPage: allPerPage, seconds: allSeconds }; // "All cameras"
   let view = views.find(v => v.id === viewId) ?? null;
   let cameras = viewList(all, view);
@@ -216,8 +217,15 @@ export function showWall(root, { cameras: all, views = [], viewId = null, perPag
     const fill = () => list.replaceChildren(...describeReading(health.read(tile.key)).flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
     fill();
     const timer = setInterval(fill, 1000);
+    const said = el('p', { class: 'note', role: 'status' });
+    const save = saveMotion && !tile.camera.sample && el('button', { type: 'button', onclick: async () => {
+      const text = motionText(tile.camera.id);
+      if (!text) { said.textContent = 'No motion data from this camera in the last 2 minutes.'; return; }
+      try { await saveMotion(tile.camera.id, text); said.textContent = 'Saved'; } catch (e) { said.textContent = e.message; }
+    } }, 'Save motion report');
     const box = el('dialog', { onclose: () => { clearInterval(timer); box.remove(); if (details === box) details = null; } },
       el('h2', {}, tile.camera.name), tile.camera.sample ? el('p', {}, 'A sample camera has no video.') : list,
+      ...(save ? [said, save] : []), // "Saved" shows above the buttons, where a short screen still has it
       el('button', { type: 'button', onclick: () => box.close() }, 'Close'));
     details = box;
     document.body.append(box);
