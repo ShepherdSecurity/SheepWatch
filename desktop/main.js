@@ -6,6 +6,7 @@ import { dirname, join, normalize, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Engine } from './engine.js';
 import { createLog, scrub } from './log.js';
+import { saveMotionReport } from './motion-reports.js';
 import { loadConfig } from './config-store.js';
 import { Recorders } from './recorders.js';
 import { BRANDS } from './brands.js';
@@ -211,6 +212,11 @@ function start() {
       note(`decode error on cam #${number || '?'} (${codec === 'H265' || codec === 'H264' ? codec : '?'}): ${String(error || 'no error text').slice(0, 300)}`);
     }, { setup: false });
     handle('sw:decoders', () => decoders.list(), { setup: false });
+    // From Details, which a kiosk has too. The camera goes by number, as in Camera health.
+    handle('sw:motionReport', (id, text) => {
+      const number = loadConfig(configFile).config.cameras.findIndex(c => c.id === id) + 1;
+      saveMotionReport({ dir: join(app.getPath('userData'), 'motion-reports'), number, text, version: app.getVersion() });
+    }, { setup: false });
     handle('sw:autostart', on => app.setLoginItemSettings({ openAtLogin: !!on, args: ['--kiosk'] }));
     handle('sw:export', async () => {
       const r = await dialog.showSaveDialog(win, { defaultPath: 'sheepwatch-settings.json', filters: [{ name: 'Settings', extensions: ['json'] }] });

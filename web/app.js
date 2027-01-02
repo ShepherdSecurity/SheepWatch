@@ -39,7 +39,7 @@ async function start() {
   if (state.cameras.length && state.engine.installed) {
     only('wall');
     const refused = new Set(state.recorders.filter(r => r.needsPassword).map(r => r.id));
-    leave = showWall($('wall'), { cameras: state.cameras, views: state.views, viewId: state.viewId, perPage: state.perPage, seconds: state.seconds, url: streamUrl, kiosk, onSetup: setup, onPrefs: p => { viewId = p.viewId; host.prefs(p); }, arranger: arranger(), motionBoxes: state.motionBoxes, refused, onRefused: camera => host.refused(camera.id) });
+    leave = showWall($('wall'), { cameras: state.cameras, views: state.views, viewId: state.viewId, perPage: state.perPage, seconds: state.seconds, url: streamUrl, kiosk, onSetup: setup, onPrefs: p => { viewId = p.viewId; host.prefs(p); }, arranger: arranger(), motionBoxes: state.motionBoxes, saveMotion: host && ((id, text) => host.motionReport(id, text)), refused, onRefused: camera => host.refused(camera.id) });
     return;
   }
   only('empty');
